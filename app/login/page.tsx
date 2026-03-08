@@ -1,4 +1,5 @@
 import LoginForm from '@/components/auth/LoginForm';
+import { Card } from '@/components/ui/card';
 
 export const metadata = {
   title: 'Login - AI Interview System',
@@ -20,22 +21,9 @@ export default function LoginPage() {
         </div>
 
         {/* Card */}
-        <div className="rounded-lg border border-gray-200 bg-white p-8 shadow-sm">
+        <Card className="p-8">
           <LoginForm />
-
-          {/* Footer */}
-          <div className="mt-6 border-t border-gray-200 pt-6 text-center">
-            <p className="text-sm text-gray-600">
-              Don't have an account?{' '}
-              <a
-                href="#"
-                className="font-medium text-blue-600 hover:text-blue-500"
-              >
-                Sign up
-              </a>
-            </p>
-          </div>
-        </div>
+        </Card>
       </div>
     </div>
   );
