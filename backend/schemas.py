@@ -1,6 +1,6 @@
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, List
+from typing import Optional, List, Dict
 
 
 # Request/Response Models
@@ -49,3 +49,12 @@ class ErrorResponse(BaseModel):
     success: bool = False
     message: str
     code: Optional[str] = None
+
+
+# dashboard response
+class DashboardResponse(BaseModel):
+    total_interviews: int
+    average_score: float
+    last_score: Optional[float]
+    # each interview will contain strings (ids, role) and maybe score
+    recent_interviews: List[Dict[str, Optional[str]]]

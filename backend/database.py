@@ -51,4 +51,7 @@ def init_indexes():
     if db is not None:
         # Create unique index on email
         db[USERS_COLLECTION].create_index("email", unique=True)
+        # sessions/interviews indexing for efficient queries
+        db[INTERVIEW_SESSIONS_COLLECTION].create_index("user_id")
+        db[INTERVIEW_SESSIONS_COLLECTION].create_index("created_at")
         print("✓ Database indexes created")

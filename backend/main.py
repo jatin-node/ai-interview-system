@@ -9,8 +9,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from database import connect_to_db, close_db, init_indexes
+from database import connect_to_db, close_db, init_indexes, get_db
 from routers import auth as auth_router
+from routers import interview as interview_router
 
 # CORS middleware configuration
 origins = [
@@ -54,6 +55,7 @@ app.add_middleware(
 
 # Include routers
 app.include_router(auth_router.router)
+app.include_router(interview_router.router)
 
 
 # Root & health endpoints

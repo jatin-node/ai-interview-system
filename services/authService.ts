@@ -59,9 +59,13 @@ export const authService = {
 
   async getCurrentUser() {
     try {
-      const response = await apiFetch('/auth/me', {
-        includeCredentials: true,
-      });
+      const token = this.getToken();
+      const response = await apiFetch(
+        token ? `/auth/me?token=${encodeURIComponent(token)}` : '/auth/me',
+        {
+          includeCredentials: true,
+        }
+      );
       return response;
     } catch (error) {
       return null;
