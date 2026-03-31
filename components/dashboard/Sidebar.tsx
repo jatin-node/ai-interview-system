@@ -2,14 +2,47 @@
 
 import Link from "next/link"
 import { LayoutDashboard, History, FileText, Plus, LogOut } from "lucide-react"
+import { authService } from "@/services/authService"
+import { useRouter, usePathname } from "next/navigation"
 
 export default function Sidebar() {
 
+    const router = useRouter()
+    const pathname = usePathname()
+
+    const handleLogout = () => {
+        authService.logout()
+        router.push("/login")
+    }
+
+    const navItem = (path: string, label: string, Icon: any) => {
+
+        const active = pathname === path
+
+        return (
+            <Link
+                href={path}
+                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition
+${active
+                        ? "bg-blue-600/10 border border-blue-500/30 text-blue-400"
+                        : "text-gray-400 hover:bg-[#1e2230] hover:text-white"
+                    }`}
+            >
+
+                <Icon size={18} />
+
+                {label}
+
+            </Link>
+        )
+
+    }
+
     return (
 
-        <div className="w-64 min-h-screen bg-[#16161B] border-r border-[#1e2536] p-6 flex flex-col justify-between">
+        <div className="w-full sm:max-w-64 sm:min-h-screen bg-[#16161B] sm:border-r border-b sm:border-b-0 border-[#1e2536] p-6 flex flex-col justify-between">
 
-            {/* TOP SECTION */}
+            {/* TOP */}
 
             <div>
 
@@ -17,11 +50,11 @@ export default function Sidebar() {
 
                 <div className="mb-10">
 
-                    <h2 className="text-xl font-semibold text-blue-500">
+                    <h2 className="text-2xl font-semibold text-blue-500">
                         InterviewAI
                     </h2>
 
-                    <p className="text-xs text-gray-400">
+                    <p className="text-[12.5px] text-gray-400">
                         Master Your Interviews
                     </p>
 
@@ -32,59 +65,21 @@ export default function Sidebar() {
 
                 <nav className="space-y-2">
 
-                    {/* DASHBOARD */}
+                    {navItem("/dashboard", "Dashboard", LayoutDashboard)}
 
-                    <Link
-                        href="/dashboard"
-                        className="flex items-center gap-3 px-4 py-3 rounded-xl 
-            bg-blue-600/10 border border-blue-500/30 
-            text-blue-400"
-                    >
+                    {navItem("/history", "History", History)}
 
-                        <LayoutDashboard size={18} />
-
-                        Dashboard
-
-                    </Link>
+                    {navItem("/resume", "Resume", FileText)}
 
 
-                    {/* HISTORY */}
-
-                    <Link
-                        href="/history"
-                        className="flex items-center gap-3 px-4 py-3 rounded-xl 
-            text-gray-400 hover:bg-[#1e2230] hover:text-white"
-                    >
-
-                        <History size={18} />
-
-                        History
-
-                    </Link>
-
-
-                    {/* RESUME */}
-
-                    <Link
-                        href="/resume"
-                        className="flex items-center gap-3 px-4 py-3 rounded-xl 
-            text-gray-400 hover:bg-[#1e2230] hover:text-white"
-                    >
-
-                        <FileText size={18} />
-
-                        Resume
-
-                    </Link>
-
-
-                    {/* NEW INTERVIEW BUTTON */}
+                    {/* NEW INTERVIEW */}
 
                     <button
+                        onClick={() => router.push("/interview/setup/role")}
                         className="flex items-center justify-center gap-2 mt-6 w-full 
-            bg-linear-to-r from-blue-500 to-blue-600
-            hover:from-blue-600 hover:to-blue-700
-            py-3 rounded-xl font-medium transition"
+bg-linear-to-r from-blue-500 to-blue-600
+hover:from-blue-600 hover:to-blue-700
+py-3 rounded-xl font-medium transition cursor-pointer"
                     >
 
                         <Plus size={18} />
@@ -98,7 +93,7 @@ export default function Sidebar() {
             </div>
 
 
-            {/* BOTTOM PROFILE */}
+            {/* PROFILE */}
 
             <div>
 
@@ -128,7 +123,8 @@ export default function Sidebar() {
                 {/* LOGOUT */}
 
                 <button
-                    className="flex items-center gap-3 mt-4 px-4 py-3 hover:text-red-500 hover:bg-[#1c1f2b] rounded-xl w-full transition"
+                    onClick={handleLogout}
+                    className="flex items-center gap-3 mt-4 px-4 py-3 hover:text-red-500 hover:bg-[#1c1f2b] rounded-xl w-full transition cursor-pointer"
                 >
 
                     <LogOut size={18} />

@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authService } from '@/services/authService';
@@ -11,9 +11,10 @@ import { Label } from '@/components/ui/label';
 
 interface LoginFormProps {
   onError?: (error: string) => void;
+  showFooter?: boolean;
 }
 
-export default function LoginForm({ onError }: LoginFormProps) {
+export default function LoginForm({ onError, showFooter }: LoginFormProps) {
   const router = useRouter();
   const [credentials, setCredentials] = useState<LoginCredentials>({
     email: '',
@@ -44,7 +45,7 @@ export default function LoginForm({ onError }: LoginFormProps) {
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
     setValidationErrors({});
@@ -93,7 +94,7 @@ export default function LoginForm({ onError }: LoginFormProps) {
     <form onSubmit={handleSubmit} className="space-y-6 w-full">
       {/* Error Alert */}
       {error && (
-        <div className="rounded-lg bg-red-50 p-4 text-sm text-red-800 border border-red-200">
+        <div className="rounded-lg bg-red-900/50 p-4 text-sm text-red-200 border border-red-800">
           <p className="font-medium">Login Failed</p>
           <p className="mt-1">{error}</p>
         </div>
@@ -101,7 +102,9 @@ export default function LoginForm({ onError }: LoginFormProps) {
 
       {/* Email Field */}
       <div className="space-y-2">
-        <Label htmlFor="email">Email Address</Label>
+        <Label htmlFor="email" className="text-gray-300">
+          Email Address
+        </Label>
         <Input
           id="email"
           name="email"
@@ -110,7 +113,10 @@ export default function LoginForm({ onError }: LoginFormProps) {
           value={credentials.email}
           onChange={handleInputChange}
           disabled={loading}
-          className={validationErrors.email ? 'border-red-500' : ''}
+          className={
+            `bg-[#121826] text-white placeholder-gray-500 border-[#1e2536] ` +
+            (validationErrors.email ? 'border-red-500' : '')
+          }
         />
         {validationErrors.email && (
           <p className="text-sm text-red-600">{validationErrors.email}</p>
@@ -119,7 +125,9 @@ export default function LoginForm({ onError }: LoginFormProps) {
 
       {/* Password Field */}
       <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+        <Label htmlFor="password" className="text-gray-300">
+          Password
+        </Label>
         <Input
           id="password"
           name="password"
@@ -129,7 +137,10 @@ export default function LoginForm({ onError }: LoginFormProps) {
           value={credentials.password}
           onChange={handleInputChange}
           disabled={loading}
-          className={validationErrors.password ? 'border-red-500' : ''}
+          className={
+            `bg-[#121826] text-white placeholder-gray-500 border-[#1e2536] ` +
+            (validationErrors.password ? 'border-red-500' : '')
+          }
         />
         {validationErrors.password && (
           <p className="text-sm text-red-600">{validationErrors.password}</p>
@@ -146,12 +157,14 @@ export default function LoginForm({ onError }: LoginFormProps) {
       </Button>
 
       {/* Sign Up Link */}
-      <div className="text-center text-sm text-gray-600">
-        Don't have an account?{' '}
-        <Link href="/register" className="font-medium text-blue-600 hover:text-blue-500">
-          Sign up
-        </Link>
-      </div>
+      {showFooter !== false && (
+        <div className="text-center text-sm text-gray-600">
+          Don't have an account?{' '}
+          <Link href="/register" className="font-medium text-blue-600 hover:text-blue-500">
+            Sign up
+          </Link>
+        </div>
+      )}
     </form>
   );
 }

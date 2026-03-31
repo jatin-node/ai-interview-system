@@ -2,77 +2,54 @@ import { apiFetch } from '@/lib/api';
 import { LoginCredentials, RegisterCredentials, AuthResponse } from '@/types/auth';
 
 export const authService = {
+
   async login(credentials: LoginCredentials): Promise<AuthResponse> {
-    try {
-      const response = await apiFetch<AuthResponse>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(credentials),
-        includeCredentials: true,
-      });
-
-      // Store token in localStorage
-      if (response.access_token) {
-        localStorage.setItem('access_token', response.access_token);
-      }
-
-      return response;
-    } catch (error) {
-      throw error instanceof Error 
-        ? error 
-        : new Error('Login failed');
+    const response = await apiFetch<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    });
+    if (response.access_token) {
+      localStorage.setItem('access_token', response.access_token);
     }
+    return response;
   },
 
   async register(credentials: RegisterCredentials): Promise<AuthResponse> {
-    try {
-      // Remove confirmPassword before sending to API
-      const { confirmPassword, ...payload } = credentials;
-
-      const response = await apiFetch<AuthResponse>('/auth/register', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-        includeCredentials: true,
-      });
-
-      return response;
-    } catch (error) {
-      throw error instanceof Error 
-        ? error 
-        : new Error('Registration failed');
+    const { confirmPassword, ...payload } = credentials;
+    const response = await apiFetch<AuthResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (response.access_token) {
+      localStorage.setItem('access_token', response.access_token);
     }
+    return response;
   },
 
   async logout(): Promise<void> {
     try {
-      await apiFetch('/auth/logout', {
-        method: 'POST',
-        includeCredentials: true,
-      });
-
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } finally {
       localStorage.removeItem('access_token');
-    } catch (error) {
-      // Clear token even if logout request fails
-      localStorage.removeItem('access_token');
-      console.error('Logout error:', error);
     }
   },
 
   async getCurrentUser() {
+    const token = this.getToken();
+    if (!token) return null;
     try {
-      const token = this.getToken();
-      const response = await apiFetch(
-        token ? `/auth/me?token=${encodeURIComponent(token)}` : '/auth/me',
-        {
-          includeCredentials: true,
+      return await apiFetch('/auth/me', {
+        headers: {
+          Authorization: `Bearer ${token}`  // ✅ header, not query param
         }
-      );
-      return response;
-    } catch (error) {
+      });
+    } catch {
       return null;
     }
   },
 
   getToken(): string | null {
+    if (typeof window === 'undefined') return null;
     return localStorage.getItem('access_token');
   },
 

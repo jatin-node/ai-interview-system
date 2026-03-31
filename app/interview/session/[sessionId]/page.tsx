@@ -1,0 +1,638 @@
+"use client"
+
+import { useEffect, useRef, useState, useCallback } from "react"
+import { useParams, useRouter } from "next/navigation"
+import { ChevronRight, CheckCircle, SkipForward } from "lucide-react"
+
+
+type Question = {
+  question_number: number
+  question_text: string
+  transcript?: string
+}
+
+type SavedAnswer = {
+  question_number: number
+  transcript: string
+  duration_seconds: number
+  skipped: boolean
+}
+
+export default function InterviewPage() {
+  const params = useParams()
+  const router = useRouter()
+  const sessionId = params.sessionId as string
+
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const recordingChunksRef = useRef<Blob[]>([])
+  const recognitionRef = useRef<any>(null)
+  const timerRef = useRef<NodeJS.Timeout | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const typewriterRef = useRef<NodeJS.Timeout | null>(null)
+  const analyserRef = useRef<AnalyserNode | null>(null)
+  const audioLevelRef = useRef<NodeJS.Timeout | null>(null)
+
+  const [questions, setQuestions] = useState<Question[]>([])
+  const [current, setCurrent] = useState(0)
+  const [displayedText, setDisplayedText] = useState("")
+  const [isSpeaking, setIsSpeaking] = useState(false)
+  const [transcript, setTranscript] = useState("")
+  const [interimTranscript, setInterimTranscript] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [isListening, setIsListening] = useState(false)
+  const [timer, setTimer] = useState(0)
+  const [timerRunning, setTimerRunning] = useState(false)
+  const [audioLevel, setAudioLevel] = useState<number[]>(Array(20).fill(2))
+  const [answers, setAnswers] = useState<SavedAnswer[]>([])
+  const [finished, setFinished] = useState(false)
+  const [result, setResult] = useState<any>(null)
+  const [saving, setSaving] = useState(false)
+
+  const token = typeof window !== "undefined"
+    ? localStorage.getItem("access_token") : null
+
+  // ── Load session ──────────────────────────────────────────
+  useEffect(() => {
+    if (!sessionId || sessionId === "undefined") {
+      setError("Invalid session ID")
+      setLoading(false)
+      return
+    }
+
+    async function loadSession() {
+      try {
+        const res = await fetch(
+          `http://localhost:8000/interviews/${sessionId}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        )
+        if (!res.ok) {
+          setError("Failed to load session")
+          setLoading(false)
+          return
+        }
+        const data = await res.json()
+        if (data.questions) setQuestions(data.questions)
+      } catch {
+        setError("Failed to load interview session")
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadSession()
+  }, [sessionId])
+
+  // ── Camera + recorder + analyser setup ───────────────────
+  useEffect(() => {
+    async function setupMedia() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: true, audio: true
+        })
+        streamRef.current = stream
+
+        if (videoRef.current) videoRef.current.srcObject = stream
+
+        const recorder = new MediaRecorder(stream, {
+          mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+            ? "video/webm;codecs=vp9" : "video/webm"
+        })
+        recorder.ondataavailable = (e) => {
+          if (e.data.size > 0) recordingChunksRef.current.push(e.data)
+        }
+        recorder.start(1000)
+        mediaRecorderRef.current = recorder
+
+        const audioCtx = new AudioContext()
+        const source = audioCtx.createMediaStreamSource(stream)
+        const analyser = audioCtx.createAnalyser()
+        analyser.fftSize = 64
+        source.connect(analyser)
+        analyserRef.current = analyser
+
+      } catch (err) {
+        console.error("Media setup error:", err)
+      }
+    }
+
+    setupMedia()
+
+    return () => {
+      streamRef.current?.getTracks().forEach(t => t.stop())
+      mediaRecorderRef.current?.stop()
+    }
+  }, [])
+
+  // ── Audio waveform bars ───────────────────────────────────
+  useEffect(() => {
+    function update() {
+      if (!analyserRef.current || !isListening) {
+        setAudioLevel(Array(20).fill(2))
+        return
+      }
+      const data = new Uint8Array(analyserRef.current.frequencyBinCount)
+      analyserRef.current.getByteFrequencyData(data)
+      const bars = Array.from({ length: 20 }, (_, i) => {
+        const val = data[Math.floor(i * data.length / 20)]
+        return Math.max(2, (val / 255) * 48)
+      })
+      setAudioLevel(bars)
+    }
+    audioLevelRef.current = setInterval(update, 50)
+    return () => {
+      if (audioLevelRef.current) clearInterval(audioLevelRef.current)
+    }
+  }, [isListening])
+
+  // ── Auto-start speech recognition ────────────────────────
+  const startAutoListening = useCallback(() => {
+    const SR = (window as any).SpeechRecognition
+      || (window as any).webkitSpeechRecognition
+    if (!SR) return
+
+    const rec = new SR()
+    rec.continuous = true
+    rec.interimResults = true
+    rec.lang = "en-US"
+
+    rec.onresult = (e: any) => {
+      let final = ""
+      let interim = ""
+      for (let i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) final += e.results[i][0].transcript + " "
+        else interim += e.results[i][0].transcript
+      }
+      setTranscript(final.trim())
+      setInterimTranscript(interim)
+    }
+
+    rec.onerror = (e: any) => {
+      if (e.error === "no-speech") {
+        try { rec.start() } catch { }
+        return
+      }
+      setIsListening(false)
+    }
+
+    rec.onend = () => {
+      // keep restarting so it listens until user moves on
+      if (recognitionRef.current) {
+        try { rec.start() } catch { }
+      }
+    }
+
+    recognitionRef.current = rec
+    rec.start()
+    setIsListening(true)
+  }, [])
+
+  // ── Stop recognition ──────────────────────────────────────
+  const stopListening = useCallback(() => {
+    if (recognitionRef.current) {
+      recognitionRef.current.onend = null // prevent auto-restart
+      recognitionRef.current.stop()
+      recognitionRef.current = null
+    }
+    setIsListening(false)
+  }, [])
+
+  // ── Typewriter + speech + auto-listen ────────────────────
+  useEffect(() => {
+    if (!questions[current]) return
+
+    setDisplayedText("")
+    setTranscript("")
+    setInterimTranscript("")
+    setTimer(0)
+    setTimerRunning(false)
+    setIsSpeaking(true)
+
+    stopListening()
+
+    const fullText = questions[current].question_text
+
+    speechSynthesis.cancel()
+    if (typewriterRef.current) clearInterval(typewriterRef.current)
+
+    // typewriter
+    let charIndex = 0
+    typewriterRef.current = setInterval(() => {
+      charIndex++
+      setDisplayedText(fullText.slice(0, charIndex))
+      if (charIndex >= fullText.length) {
+        if (typewriterRef.current) clearInterval(typewriterRef.current)
+      }
+    }, 38)
+
+    // speak
+    const utterance = new SpeechSynthesisUtterance(fullText)
+    utterance.rate = 0.92
+    utterance.onend = () => {
+      setIsSpeaking(false)
+      setTimerRunning(true)
+      startAutoListening() // ← auto start after question is spoken
+    }
+    speechSynthesis.speak(utterance)
+
+    return () => {
+      speechSynthesis.cancel()
+      if (typewriterRef.current) clearInterval(typewriterRef.current)
+      setIsSpeaking(false)
+      setTimerRunning(false)
+    }
+  }, [current, questions])
+
+  // ── Timer ─────────────────────────────────────────────────
+  useEffect(() => {
+    if (timerRunning) {
+      timerRef.current = setInterval(() => setTimer(t => t + 1), 1000)
+    } else {
+      if (timerRef.current) clearInterval(timerRef.current)
+    }
+    return () => { if (timerRef.current) clearInterval(timerRef.current) }
+  }, [timerRunning])
+
+  const formatTime = (s: number) => {
+    const m = Math.floor(s / 60)
+    return `${m}:${(s % 60).toString().padStart(2, "0")}`
+  }
+
+  // ── Save answer to backend ────────────────────────────────
+  const saveAnswer = useCallback(async (
+    qNum: number,
+    text: string,
+    duration: number,
+    skipped = false
+  ) => {
+    try {
+      await fetch(
+        `http://localhost:8000/interviews/${sessionId}/answer`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            question_number: qNum,
+            transcript: skipped ? "[SKIPPED]" : text.trim(),
+            duration_seconds: duration
+          })
+        }
+      )
+      setAnswers(prev => {
+        const updated = prev.filter(a => a.question_number !== qNum)
+        return [...updated, {
+          question_number: qNum,
+          transcript: text.trim(),
+          duration_seconds: duration,
+          skipped
+        }]
+      })
+    } catch (err) {
+      console.error("Failed to save answer:", err)
+    }
+  }, [sessionId, token])
+
+  // ── Move to next question ─────────────────────────────────
+  const moveToNext = useCallback(async (skipped = false) => {
+    stopListening()
+    setTimerRunning(false)
+    speechSynthesis.cancel()
+    if (typewriterRef.current) clearInterval(typewriterRef.current)
+
+
+    const currentIndex = current
+
+    const fullTranscript = (transcript + " " + interimTranscript).trim()
+
+    console.log("Saving Q:", currentIndex, fullTranscript)
+
+    await saveAnswer(
+      questions[currentIndex].question_number,
+      fullTranscript,
+      timer,
+      skipped
+    )
+
+    if (current < questions.length - 1) {
+      setCurrent(c => c + 1)
+    }
+  }, [stopListening, transcript, interimTranscript, timer, current, questions, saveAnswer])
+
+  // ── Finish interview ──────────────────────────────────────
+  const finishInterview = useCallback(async () => {
+    stopListening()
+    setTimerRunning(false)
+    speechSynthesis.cancel()
+    setSaving(true)
+
+
+    // save last answer
+    const currentIndex = current
+
+    const fullTranscript = (transcript + " " + interimTranscript).trim()
+
+    console.log("Final Saving:", currentIndex, fullTranscript)
+
+    await saveAnswer(
+      questions[currentIndex].question_number,
+      fullTranscript,
+      timer
+    )
+
+    // stop recording
+    if (mediaRecorderRef.current?.state !== "inactive") {
+      mediaRecorderRef.current?.stop()
+      await new Promise(res => setTimeout(res, 500))
+    }
+
+    // download video
+    if (recordingChunksRef.current.length > 0) {
+      const blob = new Blob(recordingChunksRef.current, { type: "video/webm" })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `interview-${sessionId}.webm`
+      a.click()
+      URL.revokeObjectURL(url)
+    }
+
+    // use saved answers state instead
+    const answersArray = answers
+      .sort((a, b) => a.question_number - b.question_number)
+      .map(a => a.transcript)
+
+    // 🔥 FIXED API CALL
+    const res = await fetch(
+      `http://localhost:8000/interviews/complete/${sessionId}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ answers: answersArray })
+      }
+    )
+
+    const data = await res.json()
+
+    console.log("FINAL RESULT:", data)
+
+    setResult(data)
+    setSaving(false)
+    router.push(`/results/${sessionId}`)
+
+  }, [
+    stopListening,
+    transcript,
+    interimTranscript,
+    timer,
+    current,
+    questions,
+    saveAnswer,
+    sessionId,
+    token
+  ])
+  // ── Screens ───────────────────────────────────────────────
+  //   if (loading) return (
+  //     <div className="h-screen flex items-center justify-center bg-black text-white">
+  //       <div className="flex flex-col items-center gap-3">
+  //         <svg className="animate-spin h-8 w-8 text-blue-400" fill="none" viewBox="0 0 24 24">
+  //           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+  //           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+  //         </svg>
+  //         <p className="text-gray-400 text-sm">Loading interview...</p>
+  //       </div>
+  //     </div>
+  //   )
+
+  //   if (error) return (
+  //     <div className="h-screen flex items-center justify-center bg-black text-white">
+  //       <div className="text-center">
+  //         <p className="text-red-400 mb-4">{error}</p>
+  //         <a href="/dashboard" className="text-blue-400 underline">Back to Dashboard</a>
+  //       </div>
+  //     </div>
+  //   )
+
+  // if (result) return (
+  //   <div className="min-h-screen bg-[#0C0C0D] text-white p-8">
+
+  //     <h1 className="text-3xl font-bold mb-6">
+  //       Interview Result
+  //     </h1>
+
+  //     <div className="mb-6 space-y-2">
+  //       <p>Final Score: <b>{result.final_score}</b></p>
+  //       <p>Content Score: <b>{result.average_content_score}</b></p>
+  //       <p>Confidence Score: <b>{result.average_confidence_score}</b></p>
+  //     </div>
+
+  //     <div className="space-y-4">
+  //       {result.questions?.map((q: any, i: number) => (
+  //         <div key={i} className="border border-[#2a2a35] p-4 rounded-lg">
+
+  //           <p className="font-semibold">
+  //             Q{i + 1}: {q.question_text}
+  //           </p>
+
+  //           <p className="text-sm mt-2 text-gray-400">
+  //             Your Answer: {q.transcript}
+  //           </p>
+
+  //           <p className="text-sm mt-2 text-blue-400">
+  //             Score: {q.question_score}
+  //           </p>
+
+  //           <p className="text-sm mt-2 text-green-400">
+  //             Feedback: {q.feedback}
+  //           </p>
+
+  //         </div>
+  //       ))}
+  //     </div>
+
+  //     <button
+  //       onClick={() => router.push("/dashboard")}
+  //       className="mt-8 px-6 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg"
+  //     >
+  //       Back to Dashboard
+  //     </button>
+
+  //   </div>
+  // )
+
+  const isLastQuestion = current === questions.length - 1
+  const answeredCount = answers.filter(a => !a.skipped).length
+  const skippedCount = answers.filter(a => a.skipped).length
+
+  // ── Main UI ───────────────────────────────────────────────
+  return (
+    <div className="h-screen flex bg-[#0C0C0D] text-white overflow-hidden">
+
+      {/* ── Camera ── */}
+      <div className="relative w-[75%] bg-black">
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          className="w-full h-full object-cover"
+        />
+
+        {/* REC badge */}
+        <div className="absolute top-4 left-4 flex items-center gap-2 bg-black/60 px-3 py-1.5 rounded-full text-sm">
+          <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+          REC
+        </div>
+
+        {/* Timer */}
+        {timerRunning && (
+          <div className="absolute top-4 right-4 bg-black/60 px-3 py-1.5 rounded-full text-sm font-mono">
+            {formatTime(timer)}
+          </div>
+        )}
+
+        {/* Waveform while listening */}
+        {isListening && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-end gap-[3px] bg-black/70 px-5 py-3 rounded-xl">
+            {audioLevel.map((h, i) => (
+              <div
+                key={i}
+                className="w-1.5 bg-blue-400 rounded-full transition-all duration-75"
+                style={{ height: `${h}px` }}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Speaking indicator overlay */}
+        {isSpeaking && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-black/70 px-5 py-2 rounded-xl text-sm text-yellow-400 flex items-center gap-2">
+            <span className="animate-pulse">●</span>
+            AI is speaking...
+          </div>
+        )}
+      </div>
+
+      {/* ── Side panel ── */}
+      <div className="w-[25%] bg-[#16161B] border-l border-[#1e2536] flex flex-col">
+
+        {/* Header */}
+        <div className="px-6 pt-6 pb-4 border-b border-[#1e2536]">
+          <div className="flex items-center justify-between mb-1">
+            <h2 className="text-base font-semibold">AI Interview</h2>
+            <span className="text-xs text-gray-500">
+              {answeredCount} ans · {skippedCount} skip
+            </span>
+          </div>
+          {/* Progress bar */}
+          <div className="w-full h-1 bg-[#2a2a35] rounded-full mt-2">
+            <div
+              className="h-full bg-blue-500 rounded-full transition-all duration-500"
+              style={{ width: `${(current / questions.length) * 100}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Question + transcript */}
+        <div className="px-6 py-5 flex-1 flex flex-col overflow-hidden">
+
+          {/* Question header */}
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs text-gray-500 uppercase tracking-wide">
+              Question {current + 1} of {questions.length}
+            </p>
+            <div className="flex items-center gap-2">
+              {timerRunning && (
+                <span className="text-xs font-mono text-blue-400">
+                  {formatTime(timer)}
+                </span>
+              )}
+              {isSpeaking && (
+                <span className="text-xs text-yellow-400 animate-pulse">
+                  Speaking...
+                </span>
+              )}
+              {isListening && !isSpeaking && (
+                <span className="text-xs text-green-400 animate-pulse">
+                  ● Listening
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Typewriter text */}
+          <div className="text-sm font-semibold leading-relaxed text-white min-h-[60px]">
+            {displayedText}
+            {displayedText.length < (questions[current]?.question_text.length ?? 0) && (
+              <span className="animate-pulse text-blue-400">|</span>
+            )}
+          </div>
+
+          {/* Transcript box */}
+          <div className="mt-5 flex-1 overflow-y-auto">
+            <p className="text-xs text-gray-500 uppercase tracking-wide mb-2">
+              Your Answer
+            </p>
+            <div className="bg-[#0f0f14] rounded-lg p-3 min-h-[100px] text-sm leading-relaxed">
+              {transcript
+                ? <span className="text-gray-200">{transcript}</span>
+                : null}
+              {interimTranscript
+                ? <span className="text-gray-500 italic"> {interimTranscript}</span>
+                : null}
+              {!transcript && !interimTranscript && (
+                <span className="text-gray-600">
+                  {isSpeaking
+                    ? "Listen to the question..."
+                    : isListening
+                      ? "Listening to your answer..."
+                      : "Preparing..."}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Buttons — NO start/stop, just Skip + Next/Finish */}
+        <div className="px-6 pb-6 pt-4 border-t border-[#1e2536] flex flex-col gap-2">
+
+          {/* Skip */}
+          <button
+            onClick={() => moveToNext(true)}
+            disabled={isLastQuestion || isSpeaking}
+            className="w-full py-2 rounded-lg text-sm flex items-center justify-center gap-2 text-gray-400 hover:text-white border border-[#2a2a35] hover:bg-[#1a1a22] disabled:opacity-30 transition"
+          >
+            <SkipForward size={14} />
+            Skip Question
+          </button>
+
+          {/* Next / Finish */}
+          {isLastQuestion ? (
+            <button
+              onClick={finishInterview}
+              disabled={saving || isSpeaking}
+              className="w-full py-2.5 rounded-lg font-medium flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 transition"
+            >
+              <CheckCircle size={16} />
+              {saving ? "Saving..." : "Finish Interview"}
+            </button>
+          ) : (
+            <button
+              onClick={() => moveToNext(false)}
+              disabled={isSpeaking}
+              className="w-full py-2.5 rounded-lg font-medium flex items-center justify-center gap-2 border border-[#2a2a35] hover:bg-[#1a1a22] disabled:opacity-40 transition"
+            >
+              Next Question <ChevronRight size={16} />
+            </button>
+          )}
+
+        </div>
+      </div>
+    </div>
+  )
+}

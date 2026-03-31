@@ -1,103 +1,198 @@
-'use client';
+"use client"
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { interviewService } from '@/services/interviewService';
-import { StartInterviewRequest } from '@/types/interview';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
+import { useState } from "react"
+import Sidebar from "@/components/dashboard/Sidebar"
+import { Briefcase } from "lucide-react"
+import { useRouter } from "next/navigation"
+import StepIndicator from "@/components/interview/StepIndicator"
 
-const JOB_ROLES = ['Software Engineer', 'Data Scientist', 'ML Engineer'];
-const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
-const QUESTION_COUNTS = [3, 5, 10];
+export default function InterviewSetupPage() {
 
-export default function StartInterviewPage() {
-  const router = useRouter();
-  const [role, setRole] = useState(JOB_ROLES[0]);
-  const [difficulty, setDifficulty] = useState(DIFFICULTIES[0]);
-  const [count, setCount] = useState(QUESTION_COUNTS[0]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const router = useRouter()
 
-  const handleStart = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    try {
-      const resp = await interviewService.startInterview({
-        role,
-        difficulty,
-        question_count: count,
-      });
-      router.push(`/interview/session/${resp.session_id}`);
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Unable to start');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const roles = [
+    "Software Engineer",
+    "Frontend Developer",
+    "Backend Developer",
+    "Full Stack Developer",
+    "Data Scientist",
+    "DevOps Engineer",
+    "Product Manager",
+    "System Architect",
+    "Custom Role"
+  ]
+
+  const [selectedRole, setSelectedRole] = useState("")
+  const [customRole, setCustomRole] = useState("")
+
+  const handleNext = () => {
+
+    const role =
+      selectedRole === "Custom Role"
+        ? customRole.trim()
+        : selectedRole
+
+    if (!role) return
+
+    router.push(`/interview/setup/difficulty?role=${encodeURIComponent(role)}`)
+  }
+
+  const isNextDisabled =
+    !selectedRole ||
+    (selectedRole === "Custom Role" && !customRole.trim())
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-      <Card className="w-full max-w-md p-8">
-        <h2 className="text-2xl font-semibold mb-6">Start New Interview</h2>
-        {error && <p className="text-red-600 mb-4">{error}</p>}
-        <form onSubmit={handleStart} className="space-y-4">
-          <div>
-            <Label htmlFor="role">Job Role</Label>
-            <select
-              id="role"
-              className="block w-full mt-1 border rounded p-2"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-            >
-              {JOB_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+
+    <div className="flex min-h-screen bg-[#0C0C0D] text-white">
+
+      <Sidebar />
+
+      {/* MAIN */}
+
+      <div className="flex-1 px-4 sm:px-8 md:px-10 py-8 max-w-5xl mx-auto w-full">
+
+        {/* HEADER */}
+
+        <div className="mb-10">
+
+          <h1 className="text-3xl sm:text-4xl font-bold">
+            Setup Your Interview
+          </h1>
+
+          <p className="text-gray-400 mt-2 text-sm sm:text-base">
+            Configure your practice session to match real interview conditions
+          </p>
+
+        </div>
+
+
+        {/* STEP INDICATOR */}
+        <StepIndicator step={1} />
+        {/* <div className="flex justify-center items-center gap-4 sm:gap-6 mb-10">
+
+        <div className="flex items-center gap-3">
+
+          <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-sm font-medium">
+            1
           </div>
 
-          <div>
-            <Label htmlFor="difficulty">Difficulty</Label>
-            <select
-              id="difficulty"
-              className="block w-full mt-1 border rounded p-2"
-              value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value)}
-            >
-              {DIFFICULTIES.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+          <div className="w-10 sm:w-16 h-[2px] bg-gray-700"/>
+
+        </div>
+
+        <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center text-sm font-medium">
+          2
+        </div>
+
+        <div className="w-10 sm:w-16 h-[2px] bg-gray-700"/>
+
+        <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center text-sm font-medium">
+          3
+        </div>
+
+      </div> */}
+
+
+        {/* CARD */}
+
+        <div className="bg-[#16161B] border border-[#1e2536] rounded-xl p-6 sm:p-8">
+
+          {/* TITLE */}
+
+          <div className="flex items-center gap-3 mb-2">
+
+            <Briefcase className="text-blue-400" />
+
+            <h2 className="text-xl sm:text-2xl font-semibold">
+              Select Role
+            </h2>
+
           </div>
 
-          <div>
-            <Label htmlFor="count">Number of Questions</Label>
-            <select
-              id="count"
-              className="block w-full mt-1 border rounded p-2"
-              value={count}
-              onChange={(e) => setCount(Number(e.target.value))}
-            >
-              {QUESTION_COUNTS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+          <p className="text-gray-400 text-sm mb-6">
+            What position are you interviewing for?
+          </p>
+
+
+          {/* ROLE GRID */}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+            {roles.map(role => (
+
+              <button
+                key={role}
+                type="button"
+                onClick={() => setSelectedRole(role)}
+                className={`cursor-pointer border rounded-lg py-3 px-4 text-left transition-all duration-150
+              ${selectedRole === role
+                    ? "border-blue-500 bg-blue-500/10"
+                    : "border-[#2a2a35] hover:border-blue-500 hover:bg-[#1a1a22]"
+                  }`}
+              >
+
+                {role}
+
+              </button>
+
+            ))}
+
           </div>
 
-          <Button type="submit" disabled={loading} className="w-full">
-            {loading ? 'Starting...' : 'Start Interview'}
-          </Button>
-        </form>
-      </Card>
+
+          {/* CUSTOM ROLE */}
+
+          {selectedRole === "Custom Role" && (
+
+            <div className="mt-6">
+
+              <label className="text-sm text-gray-300">
+                Enter Custom Role
+              </label>
+
+              <input
+                value={customRole}
+                onChange={(e) => setCustomRole(e.target.value)}
+                placeholder="e.g., ML Engineer, Security Analyst..."
+                className="w-full mt-2 px-4 py-2 rounded-lg bg-[#0f0f14] border border-[#2a2a35] focus:outline-none focus:border-blue-500"
+              />
+
+            </div>
+
+          )}
+
+
+          {/* FOOTER */}
+
+          <div className="flex justify-between items-center mt-8">
+
+            <button
+              onClick={() => router.push("/dashboard")}
+              className="px-4 py-2 border border-[#2a2a35] rounded-lg hover:bg-[#1a1a22]"
+            >
+              Cancel
+            </button>
+
+            <button
+              onClick={handleNext}
+              disabled={isNextDisabled}
+              className={`cursor-pointer px-6 py-2 rounded-lg transition
+            ${isNextDisabled
+                  ? "bg-blue-600/40 cursor-not-allowed"
+                  : "bg-blue-600 hover:bg-blue-700"
+                }`}
+            >
+              Next
+            </button>
+
+          </div>
+
+        </div>
+
+      </div>
+
     </div>
-  );
+
+  )
+
 }

@@ -1,168 +1,245 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from typing import Optional, Dict, Any
+from fastapi import APIRouter, Depends, HTTPException
+from typing import Dict, Any
 from bson.objectid import ObjectId
+from bson.errors import InvalidId
+from datetime import datetime, timezone
+from pydantic import BaseModel
+
 from database import get_db, INTERVIEW_SESSIONS_COLLECTION
-from auth import decode_access_token
+from dependencies import require_user
+from schemas import StartInterviewRequest
+from services.gemini_service import generate_questions
+from services.evaluation_service import evaluate_answers
 
 router = APIRouter(prefix="/interviews", tags=["interviews"])
 
 
-def get_token_from_header(authorization: Optional[str] = None) -> str:
-    """Extract bearer token from Authorization header"""
-    if not authorization:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-    parts = authorization.split()
-    if len(parts) != 2 or parts[0].lower() != "bearer":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid auth header")
-    return parts[1]
-
-
-def require_user(token: str = Depends(get_token_from_header)) -> Dict[str, Any]:
-    payload = decode_access_token(token)
-    if not payload or "sub" not in payload:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-    return payload
-
-
-@router.get("/dashboard")
-async def dashboard(user: Dict[str, Any] = Depends(require_user)):
-    db = get_db()
-    user_id = user.get("sub")
-    try:
-        oid = ObjectId(user_id)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid user id")
-
-    cursor = db[INTERVIEW_SESSIONS_COLLECTION].find({"user_id": oid})
-    sessions = list(cursor)
-    total = len(sessions)
-
-    average = 0.0
-    last_score = None
-    recent = []
-
-    if total > 0:
-        # compute scores
-        scores = [s.get("score", 0) for s in sessions]
-        average = sum(scores) / total
-        # sort by created_at desc
-        sessions.sort(key=lambda x: x.get("created_at"), reverse=True)
-        last_score = sessions[0].get("score")
-        # build recent list
-        for s in sessions[:5]:
-            recent.append({
-                "session_id": str(s.get("_id")),
-                "role": s.get("role"),
-                "score": s.get("score"),
-                "created_at": s.get("created_at"),
-            })
-
-    return {
-        "total_interviews": total,
-        "average_score": average,
-        "last_score": last_score,
-        "recent_interviews": recent,
-    }
+class SaveAnswerRequest(BaseModel):
+    question_number: int
+    transcript: str
+    duration_seconds: float
 
 
 @router.post("/start")
 async def start_interview(
-    payload: Dict[str, Any],
-    user: Dict[str, Any] = Depends(require_user),
+    payload: StartInterviewRequest,
+    user: Dict[str, Any] = Depends(require_user)
 ):
-    """Create a new interview session for the user."""
-    role = payload.get("role")
-    difficulty = payload.get("difficulty")
-    count = payload.get("question_count")
+    role = payload.role
+    difficulty = payload.difficulty
+    count = payload.question_count
 
-    if not role or not difficulty or not isinstance(count, int):
-        raise HTTPException(status_code=400, detail="Missing or invalid parameters")
+    questions_list = await generate_questions(role, difficulty, count)
 
-    # simple static bank
-    BANK = {
-        "Software Engineer": {
-            "Easy": [
-                "What is a linked list?",
-                "Explain the difference between a stack and a queue.",
-                "What is a REST API?",
-            ],
-            "Medium": [
-                "How does garbage collection work in Python?",
-                "Describe the process of normalizing a database.",
-                "Explain the CAP theorem.",
-            ],
-            "Hard": [
-                "How would you design a scalable notification system?",
-                "Discuss the trade-offs between horizontal and vertical scaling.",
-                "Explain how you would debug a memory leak in a production service.",
-            ],
-        },
-        "Data Scientist": {
-            "Easy": [
-                "What is overfitting?",
-                "Explain the difference between classification and regression.",
-                "What is a confusion matrix?",
-            ],
-            "Medium": [
-                "How does gradient descent work?",
-                "Describe K-means clustering.",
-                "What is regularization and why is it useful?",
-            ],
-            "Hard": [
-                "Explain the bias-variance trade-off.",
-                "How would you handle imbalanced classes in a dataset?",
-                "Discuss the advantages of deep learning over traditional methods.",
-            ],
-        },
-        "ML Engineer": {
-            "Easy": [
-                "What is a training set and a test set?",
-                "Explain what precision and recall are.",
-                "What is feature engineering?",
-            ],
-            "Medium": [
-                "Describe how you would deploy a model to production.",
-                "What are embeddings?",
-                "Explain the concept of transfer learning.",
-            ],
-            "Hard": [
-                "How do you monitor model drift in production?",
-                "Discuss the steps in building a recommendation system.",
-                "Explain the differences between batch and online learning.",
-            ],
-        },
-    }
-
-    questions_list = BANK.get(role, {}).get(difficulty, [])
     if not questions_list:
-        raise HTTPException(status_code=400, detail="No questions for specified role/difficulty")
-
-    selected = questions_list[:count]
+        raise HTTPException(status_code=500, detail="Question generation failed")
 
     questions = []
-    for idx, q in enumerate(selected, start=1):
+    for idx, q in enumerate(questions_list, start=1):
         questions.append({
             "question_number": idx,
             "question_text": q,
-            "score": 0,
-            "created_at": None,
+            "transcript": "",
+            "duration_seconds": 0,
+            "score": None,
+            "answered_at": None,
         })
 
     db = get_db()
-    try:
-        oid = ObjectId(user.get("sub"))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid user id")
-
-    from datetime import datetime
     session_doc = {
-        "user_id": oid,
+        "user_id": ObjectId(user["sub"]),
         "role": role,
         "difficulty": difficulty,
         "total_questions": count,
         "questions": questions,
         "score": 0,
-        "created_at": datetime.now(),
+        "status": "active",
+        "recording_url": None,
+        "created_at": datetime.now(timezone.utc)
     }
     res = db[INTERVIEW_SESSIONS_COLLECTION].insert_one(session_doc)
-    return {"session_id": str(res.inserted_id)}
+
+    return {
+        "session_id": str(res.inserted_id),
+        "questions": questions
+    }
+
+
+@router.post("/{session_id}/answer")
+async def save_answer(
+    session_id: str,
+    body: SaveAnswerRequest,
+    user: Dict[str, Any] = Depends(require_user)
+):
+    db = get_db()
+    try:
+        oid = ObjectId(session_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid session id")
+
+    result = db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+        {
+            "_id": oid,
+            "user_id": ObjectId(user["sub"]),
+            "questions.question_number": body.question_number
+        },
+        {
+            "$set": {
+                "questions.$.transcript": body.transcript,
+                "questions.$.duration_seconds": body.duration_seconds,
+                "questions.$.answered_at": datetime.now(timezone.utc),
+            }
+        }
+    )
+
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Session or question not found")
+
+    return {"success": True}
+
+
+@router.post("/{session_id}/complete")
+async def complete_session(
+    session_id: str,
+    user: Dict[str, Any] = Depends(require_user)
+):
+    db = get_db()
+    try:
+        oid = ObjectId(session_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid session id")
+
+    db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+        {"_id": oid, "user_id": ObjectId(user["sub"])},
+        {
+            "$set": {
+                "status": "completed",
+                "completed_at": datetime.now(timezone.utc)
+            }
+        }
+    )
+    return {"success": True}
+
+
+@router.get("/dashboard")
+async def dashboard(user: Dict[str, Any] = Depends(require_user)):
+    db = get_db()
+    sessions = list(
+        db[INTERVIEW_SESSIONS_COLLECTION].find(
+            {"user_id": ObjectId(user["sub"])}
+        ).sort("created_at", -1)
+    )
+
+    total = len(sessions)
+    scores = [s["score"] for s in sessions if s.get("score") and s["score"] > 0]
+    avg_score = round(sum(scores) / len(scores), 1) if scores else 0
+    best_score = max(scores) if scores else 0
+    last_score = scores[0] if scores else 0
+
+    # improvement = last score vs previous score
+    improvement = 0
+    if len(scores) >= 2:
+        improvement = round(scores[0] - scores[1], 1)
+
+    return {
+        "total_interviews": total,
+        "average_score": avg_score,
+        "best_score": best_score,
+        "last_score": last_score,
+        "improvement": improvement,
+        "recent_interviews": [
+            {
+                "id": str(s["_id"]),
+                "role": s.get("role", "Unknown"),
+                "difficulty": s.get("difficulty", "Medium"),
+                "score": s.get("score", 0),
+                "status": s.get("status", "completed"),
+                "created_at": s["created_at"].isoformat() if s.get("created_at") else None,
+            }
+            for s in sessions[:10]  # send 10, frontend slices to 3
+        ]
+    }
+
+
+@router.get("/{session_id}")
+async def get_session(session_id: str, user: Dict[str, Any] = Depends(require_user)):
+    db = get_db()
+    try:
+        oid = ObjectId(session_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid session id")
+
+    session = db[INTERVIEW_SESSIONS_COLLECTION].find_one({"_id": oid})
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    session["id"] = str(session["_id"])
+    session["user_id"] = str(session["user_id"])
+    del session["_id"]
+
+    return session
+
+
+@router.post("/complete/{session_id}")
+async def complete_interview(
+    session_id: str,
+    payload: Dict[str, Any],
+    user: Dict[str, Any] = Depends(require_user)
+):
+
+    db = get_db()
+
+    try:
+        oid = ObjectId(session_id)
+    except:
+        raise HTTPException(status_code=400, detail="Invalid session id")
+
+    session = db[INTERVIEW_SESSIONS_COLLECTION].find_one({"_id": oid})
+
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    answers = payload.get("answers")
+
+    if not answers:
+        raise HTTPException(status_code=400, detail="Answers required")
+
+    # attach transcripts
+    for i, ans in enumerate(answers):
+        if i < len(session["questions"]):
+            session["questions"][i]["transcript"] = ans
+
+    # 🔥 evaluate
+    evaluated_questions = await evaluate_answers(session["questions"])
+
+    # 🔥 aggregate scores
+    total_content = sum(q["content_score"] for q in evaluated_questions)
+    total_confidence = sum(q["confidence_score"] for q in evaluated_questions)
+    total_score = sum(q["question_score"] for q in evaluated_questions)
+
+    n = len(evaluated_questions)
+
+    avg_content = round(total_content / n, 2)
+    avg_confidence = round(total_confidence / n, 2)
+    final_score = round(total_score / n, 2)
+
+    # save
+    db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+        {"_id": oid},
+        {
+            "$set": {
+                "questions": evaluated_questions,
+                "average_content_score": avg_content,
+                "average_confidence_score": avg_confidence,
+                "final_score": final_score,
+                "completed_at": datetime.utcnow()
+            }
+        }
+    )
+
+    return {
+        "final_score": final_score,
+        "content_score": avg_content,
+        "confidence_score": avg_confidence,
+        "questions": evaluated_questions
+    }

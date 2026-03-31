@@ -11,9 +11,10 @@ import { Label } from '@/components/ui/label';
 
 interface RegisterFormProps {
   onError?: (error: string) => void;
+  showFooter?: boolean;
 }
 
-export default function RegisterForm({ onError }: RegisterFormProps) {
+export default function RegisterForm({ onError, showFooter }: RegisterFormProps) {
   const router = useRouter();
   const [credentials, setCredentials] = useState<RegisterCredentials>({
     name: '',
@@ -105,7 +106,7 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
     <form onSubmit={handleSubmit} className="space-y-5 w-full">
       {/* Error Alert */}
       {error && (
-        <div className="rounded-lg bg-red-50 p-4 text-sm text-red-800 border border-red-200">
+        <div className="rounded-lg bg-red-900/50 p-4 text-sm text-red-200 border border-red-800">
           <p className="font-medium">Registration Failed</p>
           <p className="mt-1">{error}</p>
         </div>
@@ -113,7 +114,9 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
 
       {/* Name Field */}
       <div className="space-y-2">
-        <Label htmlFor="name">Full Name</Label>
+        <Label htmlFor="name" className="text-gray-300">
+          Full Name
+        </Label>
         <Input
           id="name"
           name="name"
@@ -122,7 +125,10 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
           value={credentials.name}
           onChange={handleInputChange}
           disabled={loading}
-          className={validationErrors.name ? 'border-red-500' : ''}
+          className={
+            `bg-[#121826] text-white placeholder-gray-500 border-[#1e2536] ` +
+            (validationErrors.name ? 'border-red-500' : '')
+          }
         />
         {validationErrors.name && (
           <p className="text-sm text-red-600">{validationErrors.name}</p>
@@ -131,7 +137,9 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
 
       {/* Email Field */}
       <div className="space-y-2">
-        <Label htmlFor="email">Email Address</Label>
+        <Label htmlFor="email" className="text-gray-300">
+          Email Address
+        </Label>
         <Input
           id="email"
           name="email"
@@ -140,7 +148,10 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
           value={credentials.email}
           onChange={handleInputChange}
           disabled={loading}
-          className={validationErrors.email ? 'border-red-500' : ''}
+          className={
+            `bg-[#121826] text-white placeholder-gray-500 border-[#1e2536] ` +
+            (validationErrors.email ? 'border-red-500' : '')
+          }
         />
         {validationErrors.email && (
           <p className="text-sm text-red-600">{validationErrors.email}</p>
@@ -149,7 +160,9 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
 
       {/* Password Field */}
       <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+        <Label htmlFor="password" className="text-gray-300">
+          Password
+        </Label>
         <Input
           id="password"
           name="password"
@@ -159,7 +172,10 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
           value={credentials.password}
           onChange={handleInputChange}
           disabled={loading}
-          className={validationErrors.password ? 'border-red-500' : ''}
+          className={
+            `bg-[#121826] text-white placeholder-gray-500 border-[#1e2536] ` +
+            (validationErrors.password ? 'border-red-500' : '')
+          }
         />
         {validationErrors.password && (
           <p className="text-sm text-red-600">{validationErrors.password}</p>
@@ -168,7 +184,9 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
 
       {/* Confirm Password Field */}
       <div className="space-y-2">
-        <Label htmlFor="confirmPassword">Confirm Password</Label>
+        <Label htmlFor="confirmPassword" className="text-gray-300">
+          Confirm Password
+        </Label>
         <Input
           id="confirmPassword"
           name="confirmPassword"
@@ -178,7 +196,10 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
           value={credentials.confirmPassword}
           onChange={handleInputChange}
           disabled={loading}
-          className={validationErrors.confirmPassword ? 'border-red-500' : ''}
+          className={
+            `bg-[#121826] text-white placeholder-gray-500 border-[#1e2536] ` +
+            (validationErrors.confirmPassword ? 'border-red-500' : '')
+          }
         />
         {validationErrors.confirmPassword && (
           <p className="text-sm text-red-600">{validationErrors.confirmPassword}</p>
@@ -195,12 +216,14 @@ export default function RegisterForm({ onError }: RegisterFormProps) {
       </Button>
 
       {/* Sign In Link */}
-      <div className="text-center text-sm text-gray-600">
-        Already have an account?{' '}
-        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-500">
-          Sign in
-        </Link>
-      </div>
+      {showFooter !== false && (
+        <div className="text-center text-sm text-gray-600">
+          Already have an account?{' '}
+          <Link href="/login" className="font-medium text-blue-600 hover:text-blue-500">
+            Sign in
+          </Link>
+        </div>
+      )}
     </form>
   );
 }
