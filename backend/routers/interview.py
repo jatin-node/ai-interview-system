@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+
 from typing import Dict, Any
 from bson.objectid import ObjectId
 from bson.errors import InvalidId
@@ -20,6 +21,9 @@ class SaveAnswerRequest(BaseModel):
     duration_seconds: float
 
 
+# =========================
+# START INTERVIEW
+# =========================
 @router.post("/start")
 async def start_interview(
     payload: StartInterviewRequest,
@@ -52,11 +56,13 @@ async def start_interview(
         "difficulty": difficulty,
         "total_questions": count,
         "questions": questions,
+        "current_question_index": 0,
         "score": 0,
         "status": "active",
         "recording_url": None,
         "created_at": datetime.now(timezone.utc)
     }
+
     res = db[INTERVIEW_SESSIONS_COLLECTION].insert_one(session_doc)
 
     return {
@@ -65,6 +71,9 @@ async def start_interview(
     }
 
 
+# =========================
+# SAVE ANSWER
+# =========================
 @router.post("/{session_id}/answer")
 async def save_answer(
     session_id: str,
@@ -72,6 +81,7 @@ async def save_answer(
     user: Dict[str, Any] = Depends(require_user)
 ):
     db = get_db()
+
     try:
         oid = ObjectId(session_id)
     except InvalidId:
@@ -88,6 +98,8 @@ async def save_answer(
                 "questions.$.transcript": body.transcript,
                 "questions.$.duration_seconds": body.duration_seconds,
                 "questions.$.answered_at": datetime.now(timezone.utc),
+                "current_question_index": body.question_number
+
             }
         }
     )
@@ -98,32 +110,13 @@ async def save_answer(
     return {"success": True}
 
 
-@router.post("/{session_id}/complete")
-async def complete_session(
-    session_id: str,
-    user: Dict[str, Any] = Depends(require_user)
-):
-    db = get_db()
-    try:
-        oid = ObjectId(session_id)
-    except InvalidId:
-        raise HTTPException(status_code=400, detail="Invalid session id")
-
-    db[INTERVIEW_SESSIONS_COLLECTION].update_one(
-        {"_id": oid, "user_id": ObjectId(user["sub"])},
-        {
-            "$set": {
-                "status": "completed",
-                "completed_at": datetime.now(timezone.utc)
-            }
-        }
-    )
-    return {"success": True}
-
-
+# =========================
+# DASHBOARD
+# =========================
 @router.get("/dashboard")
 async def dashboard(user: Dict[str, Any] = Depends(require_user)):
     db = get_db()
+
     sessions = list(
         db[INTERVIEW_SESSIONS_COLLECTION].find(
             {"user_id": ObjectId(user["sub"])}
@@ -132,11 +125,11 @@ async def dashboard(user: Dict[str, Any] = Depends(require_user)):
 
     total = len(sessions)
     scores = [s["score"] for s in sessions if s.get("score") and s["score"] > 0]
+
     avg_score = round(sum(scores) / len(scores), 1) if scores else 0
     best_score = max(scores) if scores else 0
     last_score = scores[0] if scores else 0
 
-    # improvement = last score vs previous score
     improvement = 0
     if len(scores) >= 2:
         improvement = round(scores[0] - scores[1], 1)
@@ -156,20 +149,25 @@ async def dashboard(user: Dict[str, Any] = Depends(require_user)):
                 "status": s.get("status", "completed"),
                 "created_at": s["created_at"].isoformat() if s.get("created_at") else None,
             }
-            for s in sessions[:10]  # send 10, frontend slices to 3
+            for s in sessions[:10]
         ]
     }
 
 
+# =========================
+# GET SESSION
+# =========================
 @router.get("/{session_id}")
 async def get_session(session_id: str, user: Dict[str, Any] = Depends(require_user)):
     db = get_db()
+
     try:
         oid = ObjectId(session_id)
     except InvalidId:
         raise HTTPException(status_code=400, detail="Invalid session id")
 
     session = db[INTERVIEW_SESSIONS_COLLECTION].find_one({"_id": oid})
+
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
@@ -180,10 +178,15 @@ async def get_session(session_id: str, user: Dict[str, Any] = Depends(require_us
     return session
 
 
+# =========================
+# COMPLETE INTERVIEW (MAIN)
+# =========================
+
 @router.post("/complete/{session_id}")
 async def complete_interview(
     session_id: str,
     payload: Dict[str, Any],
+    background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(require_user)
 ):
 
@@ -209,37 +212,55 @@ async def complete_interview(
         if i < len(session["questions"]):
             session["questions"][i]["transcript"] = ans
 
-    # 🔥 evaluate
-    evaluated_questions = await evaluate_answers(session["questions"])
+    # ✅ mark as processing
+    db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+        {"_id": oid},
+        {
+            "$set": {
+                "questions": session["questions"],
+                "status": "processing"
+            }
+        }
+    )
 
-    # 🔥 aggregate scores
-    total_content = sum(q["content_score"] for q in evaluated_questions)
-    total_confidence = sum(q["confidence_score"] for q in evaluated_questions)
-    total_score = sum(q["question_score"] for q in evaluated_questions)
+    # ✅ run evaluation in background
+    background_tasks.add_task(run_evaluation, oid, session["questions"])
+
+    # 🚀 instant response
+    return {
+        "message": "Evaluation started",
+        "status": "processing"
+    }
+
+async def run_evaluation(session_id, questions):
+
+    db = get_db()
+
+    evaluated_questions = await evaluate_answers(questions)
+
+    total_content = sum(q.get("content_score", 0) for q in evaluated_questions)
+    total_confidence = sum(q.get("confidence_score", 0) for q in evaluated_questions)
+    total_communication = sum(q.get("communication_score", 0) for q in evaluated_questions)
+    total_score = sum(q.get("question_score", 0) for q in evaluated_questions)
 
     n = len(evaluated_questions)
 
     avg_content = round(total_content / n, 2)
     avg_confidence = round(total_confidence / n, 2)
+    avg_communication = round(total_communication / n, 2)
     final_score = round(total_score / n, 2)
 
-    # save
     db[INTERVIEW_SESSIONS_COLLECTION].update_one(
-        {"_id": oid},
+        {"_id": session_id},
         {
             "$set": {
                 "questions": evaluated_questions,
                 "average_content_score": avg_content,
                 "average_confidence_score": avg_confidence,
+                "average_communication_score": avg_communication,
                 "final_score": final_score,
+                "status": "completed",
                 "completed_at": datetime.utcnow()
             }
         }
     )
-
-    return {
-        "final_score": final_score,
-        "content_score": avg_content,
-        "confidence_score": avg_confidence,
-        "questions": evaluated_questions
-    }

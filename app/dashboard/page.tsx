@@ -170,7 +170,13 @@ export default function DashboardPage() {
                       <div
                         key={item.id}
                         className="flex justify-between items-center bg-[#1b1b22] hover:bg-[#20202a] transition rounded-lg p-4 cursor-pointer"
-                        onClick={() => router.push(`/results/${item.id}`)}
+                        onClick={() => {
+                          if (item.status === "active") {
+                            router.push(`/interview/session/${item.id}`) // resume
+                          } else {
+                            router.push(`/results/${item.id}`) // results
+                          }
+                        }}
                       >
                         <div>
                           <p className="font-medium">{item.role || "Software Engineer"}</p>
@@ -184,7 +190,7 @@ export default function DashboardPage() {
                               </span>
                             ) : (
                               <span className="px-2 py-0.5 bg-yellow-600/20 text-yellow-400 rounded">
-                                Not Completed
+                                Resume
                               </span>
                             )}
                             {item.created_at && (
@@ -198,8 +204,8 @@ export default function DashboardPage() {
                         <div className="flex items-center gap-3">
                           <div className="text-right">
                             <div className={`text-lg font-semibold ${item.score > 70 ? "text-green-400"
-                                : item.score > 40 ? "text-yellow-400"
-                                  : "text-gray-400"
+                              : item.score > 40 ? "text-yellow-400"
+                                : "text-gray-400"
                               }`}>
                               {item.score || 0}
                             </div>

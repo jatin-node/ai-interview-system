@@ -39,10 +39,20 @@ export default function ResultPage() {
             if (!res.ok) throw new Error("Failed to fetch result")
 
             const json = await res.json()
+
+            console.log("RESULT STATUS:", json.status)
+
+            if (json.status !== "completed") {
+                // 🔥 polling instead of redirect
+                setTimeout(loadResult, 2000)
+                return
+            }
+
             setData(json)
 
         } catch (err) {
             console.error(err)
+            setTimeout(loadResult, 2000) // retry on error
         } finally {
             setLoading(false)
         }
@@ -50,8 +60,28 @@ export default function ResultPage() {
 
     if (loading) {
         return (
-            <div className="min-h-screen flex items-center justify-center text-white">
-                Loading Results...
+            <div className="fixed inset-0 flex items-center justify-center bg-[#0C0C0D] text-white z-[9999]">
+                <div className="flex flex-col items-center gap-6 max-w-md px-6">
+                    <div className="relative w-16 h-16">
+                        <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full animate-spin" style={{backgroundClip: 'padding-box', padding: '2px'}}></div>
+                        <div className="absolute inset-2 bg-[#0C0C0D] rounded-full"></div>
+                        <div className="absolute inset-0 flex items-center justify-center">
+                            <svg className="w-8 h-8 text-blue-400" fill="currentColor" viewBox="0 0 20 20">
+                                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                            </svg>
+                        </div>
+                    </div>
+                    <div className="text-center">
+                        <h2 className="text-xl font-semibold mb-2">Evaluating Your Interview</h2>
+                        <p className="text-gray-400 text-sm">
+                            Analyzing your answers using AI and linguistic features...
+                        </p>
+                    </div>
+                    <div className="w-full bg-[#1a1a1f] rounded-full h-1 overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-blue-500 to-purple-500 animate-pulse" style={{width: '60%'}}></div>
+                    </div>
+                    <p className="text-xs text-gray-500">This may take a minute</p>
+                </div>
             </div>
         )
     }
@@ -91,15 +121,19 @@ export default function ResultPage() {
                 <div className="bg-[#0D1118] border border-[#172946] p-10 rounded-xl text-center mb-8">
                     {/* 🏆 TROPHY ICON */}
                     <div className="flex justify-center mb-4">
-                        <Trophy size={52} className="text-blue-500" />
+                        <Trophy size={52} className="text-yellow-400" />
                     </div>
                     <p className="text-gray-400 mb-2">Overall Score</p>
 
-                    <p className="text-6xl font-bold text-red-500">
-                        {data.final_score || 0}
+                    <p className={`text-6xl font-bold ${
+                        (data.final_score || 0) >= 7 ? 'text-green-500' :
+                        (data.final_score || 0) >= 5 ? 'text-yellow-500' :
+                        'text-red-500'
+                    }`}>
+                        {(data.final_score || 0).toFixed(1)}
                     </p>
 
-                    <p className="text-gray-400 mt-2">Out of 100</p>
+                    <p className="text-gray-400 mt-2">Out of 10</p>
                 </div>
 
                 {/* SCORE CARDS */}
@@ -119,7 +153,7 @@ export default function ResultPage() {
 
                     <ScoreCard
                         title="Communication Score"
-                        value={0}
+                        value={data.average_communication_score || 0}
                         subtitle="Structure & articulation"
                     />
 
@@ -161,13 +195,17 @@ export default function ResultPage() {
 
                                     {/* SCORES */}
                                     <div className="text-center text-xs">
-                                        <p className="text-red-400 text-lg">{q.content_score}</p>
-                                        <p className="text-gray-400">Content</p>
+                                        <p className="text-blue-400 text-lg">{q.content_score}/10</p>
+                                        <p className="text-gray-400 text-xs">Content</p>
                                     </div>
 
                                     <div className="text-center text-xs">
-                                        <p className="text-red-400 text-lg">{q.confidence_score}</p>
-                                        <p className="text-gray-400">Confidence</p>
+                                        <p className="text-purple-400 text-lg">{q.confidence_score}/10</p>
+                                        <p className="text-gray-400 text-xs">Confidence</p>
+                                    </div>
+                                    <div className="text-center text-xs">
+                                        <p className="text-cyan-400 text-lg">{q.communication_score}/10</p>
+                                        <p className="text-gray-400 text-xs">Communication</p>
                                     </div>
 
                                     <ChevronDown
@@ -226,11 +264,9 @@ export default function ResultPage() {
                                             Correct Answer / Approach
                                         </p>
 
-                                        <ul className="list-disc pl-5 text-gray-300 text-sm space-y-1">
-                                            {q.correct_answer?.map((step: string, i: number) => (
-                                                <li key={i}>{step}</li>
-                                            ))}
-                                        </ul>
+                                        <p className="text-gray-300 text-sm">
+                                            {q.correct_answer || "No additional guidance provided"}
+                                        </p>
                                     </div>
 
                                 </div>
@@ -269,20 +305,31 @@ export default function ResultPage() {
 /* 🔥 SCORE CARD COMPONENT */
 
 function ScoreCard({ title, value, subtitle }: any) {
+    const numValue = value || 0
+    const percentage = Math.min((numValue / 10) * 100, 100)
+    
+    let scoreColor = "text-red-500"
+    if (numValue >= 7) scoreColor = "text-green-500"
+    else if (numValue >= 5) scoreColor = "text-yellow-500"
+    
     return (
         <div className="bg-[#16161B] border border-[#1f2937] p-6 rounded-xl">
 
             <p className="text-gray-400 text-sm">{title}</p>
 
-            <p className="text-3xl font-bold text-red-500 mt-2">
-                {value}
+            <p className={`text-3xl font-bold ${scoreColor} mt-2`}>
+                {numValue.toFixed(1)}
             </p>
 
-            <div className="h-1 bg-gray-700 mt-4 rounded">
+            <div className="h-2 bg-gray-700 mt-4 rounded-full overflow-hidden">
 
                 <div
-                    className="h-1 bg-blue-500 rounded"
-                    style={{ width: `${Math.min(value * 10, 100)}%` }}
+                    className={`h-full rounded-full transition-all duration-500 ${
+                        numValue >= 7 ? 'bg-green-500' : 
+                        numValue >= 5 ? 'bg-yellow-500' : 
+                        'bg-red-500'
+                    }`}
+                    style={{ width: `${percentage}%` }}
                 />
 
             </div>

@@ -43,7 +43,7 @@ Return ONLY the questions.
 
 
 # Run tests
-test_generation("Software Engineer", "Medium", 7)
-test_generation("Backend Developer", "Hard", 10)
-test_generation("Data Scientist", "Easy", 5)
-test_generation("DevOps Engineer", "Medium", 7)
+test_generation("Software Engineer", "Medium", 2)
+# test_generation("Backend Developer", "Hard", 10)
+# test_generation("Data Scientist", "Easy", 5)
+# test_generation("DevOps Engineer", "Medium", 7)

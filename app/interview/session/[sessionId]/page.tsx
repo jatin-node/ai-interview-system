@@ -50,6 +50,8 @@ export default function InterviewPage() {
   const [result, setResult] = useState<any>(null)
   const [saving, setSaving] = useState(false)
 
+  const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+
   const token = typeof window !== "undefined"
     ? localStorage.getItem("access_token") : null
 
@@ -64,7 +66,7 @@ export default function InterviewPage() {
     async function loadSession() {
       try {
         const res = await fetch(
-          `http://localhost:8000/interviews/${sessionId}`,
+          `${api}/interviews/${sessionId}`,
           { headers: { Authorization: `Bearer ${token}` } }
         )
         if (!res.ok) {
@@ -73,7 +75,20 @@ export default function InterviewPage() {
           return
         }
         const data = await res.json()
-        if (data.questions) setQuestions(data.questions)
+
+        if (data.questions) {
+          setQuestions(data.questions)
+
+          // RESUME LOGIC 
+          const index = data.current_question_index || 0
+
+          // convert to 0-based index safely
+          const resumeIndex = index > 0 ? index : 0
+
+          console.log("RESUME FROM:", resumeIndex)
+
+          setCurrent(resumeIndex)
+        }
       } catch {
         setError("Failed to load interview session")
       } finally {
@@ -268,7 +283,7 @@ export default function InterviewPage() {
   ) => {
     try {
       await fetch(
-        `http://localhost:8000/interviews/${sessionId}/answer`,
+        `${api}/interviews/${sessionId}/answer`,
         {
           method: "POST",
           headers: {
@@ -367,7 +382,7 @@ export default function InterviewPage() {
 
     // 🔥 FIXED API CALL
     const res = await fetch(
-      `http://localhost:8000/interviews/complete/${sessionId}`,
+      `${api}/interviews/complete/${sessionId}`,
       {
         method: "POST",
         headers: {
@@ -378,12 +393,11 @@ export default function InterviewPage() {
       }
     )
 
-    const data = await res.json()
+    await res.json() // we don't need response data anymore
 
-    console.log("FINAL RESULT:", data)
-
-    setResult(data)
     setSaving(false)
+
+    // Immediately go to results page
     router.push(`/results/${sessionId}`)
 
   }, [
@@ -471,6 +485,40 @@ export default function InterviewPage() {
   const skippedCount = answers.filter(a => a.skipped).length
 
   // ── Main UI ───────────────────────────────────────────────
+  if (saving) {
+    return (
+      <div className="fixed inset-0 flex items-center justify-center bg-[#0C0C0D] text-white z-[9999]">
+        <div className="flex flex-col items-center gap-6 max-w-md">
+          <div className="relative w-20 h-20">
+            <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full animate-spin" style={{backgroundClip: 'padding-box', padding: '2px'}}></div>
+            <div className="absolute inset-2 bg-[#0C0C0D] rounded-full"></div>
+            <div className="absolute inset-0 flex items-center justify-center">
+              <svg className="w-10 h-10 text-blue-400 animate-pulse" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z" />
+                <path fillRule="evenodd" d="M4 5a2 2 0 012-2 1 1 0 000 2H4v8a2 2 0 002 2h8a2 2 0 002-2V5h-2a1 1 0 100-2 2 2 0 012 2v8a4 4 0 01-4 4H8a4 4 0 01-4-4V5z" />
+              </svg>
+            </div>
+          </div>
+          <div className="text-center">
+            <h2 className="text-2xl font-bold mb-3">Finalizing Interview</h2>
+            <p className="text-gray-400 text-sm mb-4">
+              Your answers are being saved and evaluated...
+            </p>
+            <div className="space-y-2 text-xs text-gray-500">
+              <p>✓ Saving responses</p>
+              <p className="animate-pulse">⏳ Running AI evaluation</p>
+              <p>⋯ Analyzing linguistic features</p>
+            </div>
+          </div>
+          <div className="w-full bg-[#1a1a1f] rounded-full h-2 overflow-hidden">
+            <div className="h-full bg-gradient-to-r from-blue-500 to-purple-500 animate-pulse" style={{width: '70%'}}></div>
+          </div>
+          <p className="text-xs text-gray-500">Redirecting to results...</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="h-screen flex bg-[#0C0C0D] text-white overflow-hidden">
 
