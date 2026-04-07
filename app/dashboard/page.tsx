@@ -14,6 +14,7 @@ const SHOW_COUNT = 3  // interviews shown before "Show More"
 export default function DashboardPage() {
   const router = useRouter()
 
+
   const [stats, setStats] = useState({
     total: 0,
     avg: 0,
@@ -154,12 +155,12 @@ export default function DashboardPage() {
                     <circle cx="12" cy="12" r="2" />
                   </svg>
                   <p className="mb-3">No interviews yet. Start your first one!</p>
-                  <button
+                  {/* <button
                     onClick={() => router.push('/interview/setup')}
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm"
                   >
                     Start Interview
-                  </button>
+                  </button> */}
                 </div>
 
               ) : (

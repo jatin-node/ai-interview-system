@@ -7,6 +7,9 @@ from services.gemini_service import call_gemini
 from services.similarity_service import compute_similarity
 
 
+# ======================
+# HELPERS
+# ======================
 def is_garbage(text: str) -> bool:
     words = text.split()
 
@@ -29,10 +32,16 @@ def parse_score(raw):
         return 5.0
 
 
+# ======================
+# PARSE LLM OUTPUT
+# ======================
 def parse_llm(text: str):
     try:
         clean_text = text.strip()
 
+        print(f"🔍 Parsing LLM response (first 300 chars): {clean_text[:300]}")
+
+        # Remove markdown blocks
         if "```json" in clean_text:
             clean_text = clean_text.replace("```json", "").replace("```", "")
         elif "```" in clean_text:
@@ -42,27 +51,40 @@ def parse_llm(text: str):
 
         clean_text = clean_text.strip()
 
-        return json.loads(clean_text)
+        print(f"🔍 After markdown removal: {clean_text[:300]}")
 
-    except:
+        result = json.loads(clean_text)
+        print(f"✅ JSON parsed successfully")
+        return result
+
+    except json.JSONDecodeError:
+        print("❌ JSON decode failed, trying regex extraction...")
+
         try:
             match = re.search(r"\{.*\}", clean_text, re.DOTALL)
             if match:
-                return json.loads(match.group())
-        except:
-            pass
+                result = json.loads(match.group())
+                print("✅ Regex extraction worked!")
+                return result
+        except Exception as e:
+            print(f"❌ Regex parsing failed: {e}")
+
+    except Exception as e:
+        print(f"❌ LLM parsing error: {e}")
 
     return None
 
 
+# ======================
+# SINGLE QUESTION EVAL
+# ======================
 async def evaluate_single(q: Dict):
 
     transcript = (q.get("transcript") or "").strip()
     question_text = q.get("question_text")
-    duration = q.get("duration_seconds", 0)
 
     # =====================
-    # EMPTY ANSWER
+    # EMPTY
     # =====================
     if not transcript:
         return {
@@ -81,7 +103,7 @@ async def evaluate_single(q: Dict):
         }
 
     # =====================
-    # GARBAGE ANSWER
+    # GARBAGE
     # =====================
     if is_garbage(transcript):
         return {
@@ -100,14 +122,19 @@ async def evaluate_single(q: Dict):
         }
 
     # =====================
-    # LLM PROMPT
+    # PROMPT
     # =====================
     prompt = f"""You are a strict FAANG-level technical interviewer.
 
 Question: {question_text}
 Answer: {transcript}
 
-Return ONLY JSON:
+STRICT RULES:
+- Output MUST be valid JSON
+- NO markdown
+- NO explanation
+- ONLY JSON object
+
 {{
   "score": X,
   "issues": [
@@ -123,89 +150,85 @@ Return ONLY JSON:
     "key point 4"
   ]
 }}
-
-Rules:
-- Max 4 issues
-- Max 4 correct_answer points
-- Each point MUST be one line
-- No paragraph
 """
 
     try:
-        raw = await asyncio.wait_for(call_gemini(prompt), timeout=10)
+        print(f"\n{'='*60}")
+        print(f"📤 Sending to Gemini")
+        print(f"{'='*60}")
+
+        raw = await asyncio.wait_for(call_gemini(prompt), timeout=30)
+
+        print(f"\n📥 Gemini Response:\n{raw}\n")
+
+        # ✅ FIXED LINE
         parsed = parse_llm(raw)
 
         if not parsed:
-            raise Exception("Bad LLM output")
+            raise Exception("LLM parsing failed")
 
+        # =====================
+        # SCORE
+        # =====================
         content_score = parse_score(parsed.get("score", 5))
 
         # =====================
-        # ISSUES CLEANING
+        # ISSUES
         # =====================
         issues = parsed.get("issues", [])
 
         if isinstance(issues, str):
             issues = [issues]
 
-        if isinstance(issues, list):
-            issues = [str(i).strip() for i in issues if i][:4]
-        else:
-            issues = []
+        issues = [str(i).strip() for i in issues if i][:4]
 
         if not issues:
             issues = ["Feedback unavailable"]
 
         # =====================
-        # CORRECT ANSWER CLEANING
+        # CORRECT ANSWER
         # =====================
         correct_answer = parsed.get("correct_answer", [])
 
         if isinstance(correct_answer, str):
             correct_answer = re.split(r"[.\n•-]+", correct_answer)
 
-        if isinstance(correct_answer, list):
-            correct_answer = [str(i).strip() for i in correct_answer if i][:4]
-        else:
-            correct_answer = []
+        correct_answer = [str(i).strip() for i in correct_answer if i][:4]
 
         if not correct_answer:
-            correct_answer = ["Provide a structured and complete answer"]
+            correct_answer = ["Provide structured answer"]
 
     except Exception as e:
-        print("Evaluation error:", e)
+        print(f"❌ Evaluation error: {e}")
 
         content_score = 5.0
         issues = ["Could not evaluate properly"]
         correct_answer = ["Improve clarity", "Add structure", "Explain properly"]
 
     # =====================
-    # SIMILARITY (FIXED)
+    # SIMILARITY
     # =====================
-    correct_answer_text = " ".join(correct_answer)
-
-    if correct_answer_text:
-        try:
-            similarity_score = compute_similarity(transcript, correct_answer_text)
-            content_score = 0.7 * content_score + 0.3 * similarity_score
-            content_score = float(round(max(0, min(content_score, 10)), 2))
-        except Exception as e:
-            print("Similarity error:", e)
+    try:
+        similarity = compute_similarity(transcript, " ".join(correct_answer))
+        content_score = 0.7 * content_score + 0.3 * similarity
+        content_score = round(content_score, 2)
+    except:
+        pass
 
     # =====================
     # CONFIDENCE
     # =====================
     word_count = len(transcript.split())
-    confidence_score = float(round(min((word_count / 8) * 2, 10), 2))
+    confidence_score = round(min((word_count / 8) * 2, 10), 2)
 
     # =====================
     # COMMUNICATION
     # =====================
-    sentences = len([s for s in re.split(r"[.!?]+", transcript) if s.strip()]) or 1
+    sentences = len(re.split(r"[.!?]+", transcript)) or 1
     avg_words = word_count / sentences
 
-    fillers = ["um", "uh", "like", "you know", "basically", "actually", "so"]
-    filler_count = sum(len(re.findall(rf"\b{f}\b", transcript.lower())) for f in fillers)
+    fillers = ["um", "uh", "like", "you know"]
+    filler_count = sum(transcript.lower().count(f) for f in fillers)
 
     communication_score = 10.0
 
@@ -216,18 +239,17 @@ Rules:
     if filler_count > 5:
         communication_score -= 2
 
-    communication_score = float(round(max(0, min(communication_score, 10)), 2))
+    communication_score = round(max(0, communication_score), 2)
 
     # =====================
     # FINAL SCORE
     # =====================
-    question_score = (
+    question_score = round(
         0.5 * content_score +
         0.25 * confidence_score +
-        0.25 * communication_score
+        0.25 * communication_score,
+        2
     )
-
-    question_score = float(round(max(0, min(question_score, 10)), 2))
 
     return {
         **q,
@@ -240,7 +262,9 @@ Rules:
     }
 
 
+# ======================
+# BATCH
+# ======================
 async def evaluate_answers(questions: List[Dict]):
     tasks = [evaluate_single(q) for q in questions]
-    results = await asyncio.gather(*tasks, return_exceptions=False)
-    return results
+    return await asyncio.gather(*tasks)

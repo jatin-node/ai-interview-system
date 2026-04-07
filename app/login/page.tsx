@@ -75,6 +75,10 @@ export default function AuthPage() {
       }
 
       if (resp.success) {
+        // ✅ STORE TOKEN
+        if (resp.access_token) {
+          localStorage.setItem("token", resp.access_token)
+        }
         router.push('/dashboard')
       } else {
         setError(resp.message || 'Authentication failed')

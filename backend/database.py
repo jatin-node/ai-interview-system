@@ -39,6 +39,7 @@ def get_client():
 
 
 USERS_COLLECTION = "users"
+RESUMES_COLLECTION = "resumes"
 INTERVIEW_SESSIONS_COLLECTION = "interview_sessions"
 
 
@@ -48,4 +49,6 @@ def init_indexes():
         db[USERS_COLLECTION].create_index("email", unique=True)
         db[INTERVIEW_SESSIONS_COLLECTION].create_index("user_id")
         db[INTERVIEW_SESSIONS_COLLECTION].create_index("created_at")
+        db[RESUMES_COLLECTION].create_index("user_id")
+        db[RESUMES_COLLECTION].create_index("is_active")
         print("✓ Database indexes created")

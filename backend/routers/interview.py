@@ -233,34 +233,53 @@ async def complete_interview(
     }
 
 async def run_evaluation(session_id, questions):
+    try:
+        db = get_db()
 
-    db = get_db()
+        evaluated_questions = await evaluate_answers(questions)
 
-    evaluated_questions = await evaluate_answers(questions)
+        if not evaluated_questions:
+            raise Exception("Evaluation returned empty results")
 
-    total_content = sum(q.get("content_score", 0) for q in evaluated_questions)
-    total_confidence = sum(q.get("confidence_score", 0) for q in evaluated_questions)
-    total_communication = sum(q.get("communication_score", 0) for q in evaluated_questions)
-    total_score = sum(q.get("question_score", 0) for q in evaluated_questions)
+        total_content = sum(q.get("content_score", 0) for q in evaluated_questions)
+        total_confidence = sum(q.get("confidence_score", 0) for q in evaluated_questions)
+        total_communication = sum(q.get("communication_score", 0) for q in evaluated_questions)
+        total_score = sum(q.get("question_score", 0) for q in evaluated_questions)
 
-    n = len(evaluated_questions)
+        n = len(evaluated_questions)
 
-    avg_content = round(total_content / n, 2)
-    avg_confidence = round(total_confidence / n, 2)
-    avg_communication = round(total_communication / n, 2)
-    final_score = round(total_score / n, 2)
+        avg_content = round(total_content / n, 2)
+        avg_confidence = round(total_confidence / n, 2)
+        avg_communication = round(total_communication / n, 2)
+        final_score = round(total_score / n, 2)
 
-    db[INTERVIEW_SESSIONS_COLLECTION].update_one(
-        {"_id": session_id},
-        {
-            "$set": {
-                "questions": evaluated_questions,
-                "average_content_score": avg_content,
-                "average_confidence_score": avg_confidence,
-                "average_communication_score": avg_communication,
-                "final_score": final_score,
-                "status": "completed",
-                "completed_at": datetime.utcnow()
+        db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+            {"_id": session_id},
+            {
+                "$set": {
+                    "questions": evaluated_questions,
+                    "average_content_score": avg_content,
+                    "average_confidence_score": avg_confidence,
+                    "average_communication_score": avg_communication,
+                    "final_score": final_score,
+                    "score": final_score,
+                    "status": "completed",
+                    "completed_at": datetime.now(timezone.utc)
+                }
             }
-        }
-    )
+        )
+        print(f"✅ Evaluation completed for session {session_id}: {final_score}/10")
+
+    except Exception as e:
+        print(f"❌ Evaluation failed for session {session_id}: {str(e)}")
+        db = get_db()
+        db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+            {"_id": session_id},
+            {
+                "$set": {
+                    "status": "failed",
+                    "error": str(e),
+                    "completed_at": datetime.now(timezone.utc)
+                }
+            }
+        )

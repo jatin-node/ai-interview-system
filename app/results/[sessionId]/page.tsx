@@ -43,18 +43,24 @@ export default function ResultPage() {
             console.log("RESULT STATUS:", json.status)
 
             if (json.status !== "completed") {
-                // 🔥 polling instead of redirect
+                // 🔥 polling instead of redirect - don't set loading to false
                 setTimeout(loadResult, 2000)
                 return
             }
 
+            if (json.status === "failed") {
+                setLoading(false)
+                setData(null)
+                return
+            }
+
+            setLoading(false)
             setData(json)
 
         } catch (err) {
             console.error(err)
-            setTimeout(loadResult, 2000) // retry on error
-        } finally {
-            setLoading(false)
+            // Only show error after waiting a few retries
+            setTimeout(loadResult, 2000)
         }
     }
 
@@ -88,8 +94,17 @@ export default function ResultPage() {
 
     if (!data) {
         return (
-            <div className="min-h-screen flex items-center justify-center text-red-500">
-                Failed to load results
+            <div className="min-h-screen flex items-center justify-center text-red-500 bg-[#0C0C0D]">
+                <div className="text-center">
+                    <p className="text-xl font-semibold mb-2">Unable to Load Results</p>
+                    <p className="text-gray-400 mb-4">There was an error evaluating your interview. Please try again.</p>
+                    <button
+                        onClick={() => window.location.reload()}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white"
+                    >
+                        Reload Page
+                    </button>
+                </div>
             </div>
         )
     }

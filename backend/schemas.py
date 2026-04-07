@@ -48,6 +48,7 @@ class StartInterviewRequest(BaseModel):
     role: str
     difficulty: str
     question_count: int
+    mode: str = "standard"
 
 
 class RecentInterview(BaseModel):

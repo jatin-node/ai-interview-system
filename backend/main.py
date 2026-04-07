@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from database import connect_to_db, close_db, init_indexes, get_db, get_client
 from routers import auth as auth_router
 from routers import interview as interview_router
+from routers import resume as resume_router
 
 origins = [
     "http://localhost:3000",
@@ -47,6 +48,8 @@ app.add_middleware(
 
 app.include_router(auth_router.router)
 app.include_router(interview_router.router)
+app.include_router(resume_router.router)
+
 
 
 @app.get("/")
