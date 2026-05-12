@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, File, Form, UploadFile
 
 from typing import Dict, Any
 from bson.objectid import ObjectId
@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from database import get_db, INTERVIEW_SESSIONS_COLLECTION
 from dependencies import require_user
 from schemas import StartInterviewRequest
+from services.cloudinary_service import upload_video
 from services.gemini_service import generate_questions
 from services.evaluation_service import evaluate_answers
 
@@ -31,6 +32,7 @@ async def start_interview(
 ):
     role = payload.role
     difficulty = payload.difficulty
+    difficulty_score = payload.difficulty_score
     count = payload.question_count
 
     questions_list = await generate_questions(role, difficulty, count)
@@ -46,6 +48,7 @@ async def start_interview(
             "transcript": "",
             "duration_seconds": 0,
             "score": None,
+            "video_url": None,
             "answered_at": None,
         })
 
@@ -54,6 +57,7 @@ async def start_interview(
         "user_id": ObjectId(user["sub"]),
         "role": role,
         "difficulty": difficulty,
+        "difficulty_score": difficulty_score,
         "total_questions": count,
         "questions": questions,
         "current_question_index": 0,
@@ -74,10 +78,13 @@ async def start_interview(
 # =========================
 # SAVE ANSWER
 # =========================
+from services.evaluation_service import evaluate_single
+
 @router.post("/{session_id}/answer")
 async def save_answer(
     session_id: str,
     body: SaveAnswerRequest,
+    background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(require_user)
 ):
     db = get_db()
@@ -99,7 +106,6 @@ async def save_answer(
                 "questions.$.duration_seconds": body.duration_seconds,
                 "questions.$.answered_at": datetime.now(timezone.utc),
                 "current_question_index": body.question_number
-
             }
         }
     )
@@ -107,7 +113,133 @@ async def save_answer(
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Session or question not found")
 
+    # ✅ evaluate this question immediately in background
+    background_tasks.add_task(evaluate_single_and_save, oid, body.question_number)
+
     return {"success": True}
+
+
+async def evaluate_single_and_save(session_id: ObjectId, question_number: int):
+    try:
+        db = get_db()
+        session = db[INTERVIEW_SESSIONS_COLLECTION].find_one({"_id": session_id})
+        if not session:
+            return
+
+        question = next(
+            (q for q in session["questions"] if q["question_number"] == question_number),
+            None
+        )
+        if not question:
+            return
+
+        evaluated = await evaluate_single(question)
+
+        db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+            {
+                "_id": session_id,
+                "questions.question_number": question_number
+            },
+            {
+                "$set": {
+                    "questions.$.content_score": evaluated["content_score"],
+                    "questions.$.confidence_score": evaluated["confidence_score"],
+                    "questions.$.communication_score": evaluated["communication_score"],
+                    "questions.$.question_score": evaluated["question_score"],
+                    "questions.$.issues": evaluated["issues"],
+                    "questions.$.correct_answer": evaluated["correct_answer"],
+                }
+            }
+        )
+        print(f"✅ Pre-evaluated Q{question_number} for session {session_id}")
+
+    except Exception as e:
+        print(f"❌ Pre-evaluation failed for Q{question_number}: {str(e)}")
+
+
+# =========================
+# UPLOAD RECORDING
+# =========================
+
+@router.post("/upload-session-recording")
+async def upload_session_recording(
+    session_id: str = Form(...),
+    file: UploadFile = File(...),
+    user: Dict[str, Any] = Depends(require_user)
+):
+    db = get_db()
+
+    try:
+        oid = ObjectId(session_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid session id")
+
+    session = db[INTERVIEW_SESSIONS_COLLECTION].find_one(
+        {"_id": oid, "user_id": ObjectId(user["sub"])}
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    try:
+        secure_url = await upload_video(file)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Upload failed: {str(exc)}")
+
+    db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+        {"_id": oid},
+        {"$set": {"recording_url": secure_url}}
+    )
+
+    return {"recording_url": secure_url}
+
+@router.post("/upload-recording")
+async def upload_recording(
+    session_id: str = Form(...),
+    question_number: int = Form(...),
+    file: UploadFile = File(...),
+    user: Dict[str, Any] = Depends(require_user)
+):
+    db = get_db()
+
+    try:
+        oid = ObjectId(session_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid session id")
+
+    session = db[INTERVIEW_SESSIONS_COLLECTION].find_one({"_id": oid, "user_id": ObjectId(user["sub"])})
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Video file is required")
+
+    try:
+        print(f"[DEBUG] Uploading file: {file.filename}, type: {file.content_type}")
+        secure_url = await upload_video(file)
+        print(f"[DEBUG] Upload successful: {secure_url}")
+    except Exception as exc:
+        print(f"[ERROR] Upload failed: {str(exc)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Recording upload failed: {str(exc)}")
+
+    result = db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+        {
+            "_id": oid,
+            "user_id": ObjectId(user["sub"]),
+            "questions.question_number": question_number,
+        },
+        {
+            "$set": {
+                "questions.$.video_url": secure_url
+            }
+        }
+    )
+
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Question not found")
+
+    return {"video_url": secure_url}
 
 
 # =========================
@@ -181,7 +313,6 @@ async def get_session(session_id: str, user: Dict[str, Any] = Depends(require_us
 # =========================
 # COMPLETE INTERVIEW (MAIN)
 # =========================
-
 @router.post("/complete/{session_id}")
 async def complete_interview(
     session_id: str,
@@ -189,7 +320,6 @@ async def complete_interview(
     background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(require_user)
 ):
-
     db = get_db()
 
     try:
@@ -198,41 +328,72 @@ async def complete_interview(
         raise HTTPException(status_code=400, detail="Invalid session id")
 
     session = db[INTERVIEW_SESSIONS_COLLECTION].find_one({"_id": oid})
-
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
     answers = payload.get("answers")
-
     if not answers:
         raise HTTPException(status_code=400, detail="Answers required")
 
-    # attach transcripts
     for i, ans in enumerate(answers):
         if i < len(session["questions"]):
             session["questions"][i]["transcript"] = ans
 
-    # ✅ mark as processing
     db[INTERVIEW_SESSIONS_COLLECTION].update_one(
         {"_id": oid},
-        {
-            "$set": {
-                "questions": session["questions"],
-                "status": "processing"
-            }
-        }
+        {"$set": {"questions": session["questions"], "status": "processing"}}
     )
 
-    # ✅ run evaluation in background
     background_tasks.add_task(run_evaluation, oid, session["questions"])
 
-    # 🚀 instant response
-    return {
-        "message": "Evaluation started",
-        "status": "processing"
-    }
+    return {"message": "Evaluation started", "status": "processing"}
 
 async def run_evaluation(session_id, questions):
+    try:
+        db = get_db()
+
+        # ✅ only evaluate questions not already evaluated
+        tasks = []
+        for q in questions:
+            if q.get("question_score") is not None:
+                # already evaluated during interview — reuse
+                tasks.append(asyncio.sleep(0, result=q))  # passthrough
+            else:
+                tasks.append(evaluate_single(q))
+
+        evaluated_questions = await asyncio.gather(*tasks)
+
+        # rest unchanged
+        n = len(evaluated_questions)
+        avg_content = round(sum(q.get("content_score", 0) for q in evaluated_questions) / n, 2)
+        avg_confidence = round(sum(q.get("confidence_score", 0) for q in evaluated_questions) / n, 2)
+        avg_communication = round(sum(q.get("communication_score", 0) for q in evaluated_questions) / n, 2)
+        final_score = round(sum(q.get("question_score", 0) for q in evaluated_questions) / n, 2)
+
+        db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+            {"_id": session_id},
+            {
+                "$set": {
+                    "questions": list(evaluated_questions),
+                    "average_content_score": avg_content,
+                    "average_confidence_score": avg_confidence,
+                    "average_communication_score": avg_communication,
+                    "final_score": final_score,
+                    "score": final_score,
+                    "status": "completed",
+                    "completed_at": datetime.now(timezone.utc)
+                }
+            }
+        )
+        print(f"✅ Evaluation completed: {final_score}/10")
+
+    except Exception as e:
+        print(f"❌ Evaluation failed: {str(e)}")
+        db = get_db()
+        db[INTERVIEW_SESSIONS_COLLECTION].update_one(
+            {"_id": session_id},
+            {"$set": {"status": "failed", "error": str(e), "completed_at": datetime.now(timezone.utc)}}
+        )
     try:
         db = get_db()
 

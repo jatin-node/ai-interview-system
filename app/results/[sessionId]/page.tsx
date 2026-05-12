@@ -69,7 +69,7 @@ export default function ResultPage() {
             <div className="fixed inset-0 flex items-center justify-center bg-[#0C0C0D] text-white z-[9999]">
                 <div className="flex flex-col items-center gap-6 max-w-md px-6">
                     <div className="relative w-16 h-16">
-                        <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full animate-spin" style={{backgroundClip: 'padding-box', padding: '2px'}}></div>
+                        <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full animate-spin" style={{ backgroundClip: 'padding-box', padding: '2px' }}></div>
                         <div className="absolute inset-2 bg-[#0C0C0D] rounded-full"></div>
                         <div className="absolute inset-0 flex items-center justify-center">
                             <svg className="w-8 h-8 text-blue-400" fill="currentColor" viewBox="0 0 20 20">
@@ -84,7 +84,7 @@ export default function ResultPage() {
                         </p>
                     </div>
                     <div className="w-full bg-[#1a1a1f] rounded-full h-1 overflow-hidden">
-                        <div className="h-full bg-gradient-to-r from-blue-500 to-purple-500 animate-pulse" style={{width: '60%'}}></div>
+                        <div className="h-full bg-gradient-to-r from-blue-500 to-purple-500 animate-pulse" style={{ width: '60%' }}></div>
                     </div>
                     <p className="text-xs text-gray-500">This may take a minute</p>
                 </div>
@@ -140,11 +140,10 @@ export default function ResultPage() {
                     </div>
                     <p className="text-gray-400 mb-2">Overall Score</p>
 
-                    <p className={`text-6xl font-bold ${
-                        (data.final_score || 0) >= 7 ? 'text-green-500' :
+                    <p className={`text-6xl font-bold ${(data.final_score || 0) >= 7 ? 'text-green-500' :
                         (data.final_score || 0) >= 5 ? 'text-yellow-500' :
-                        'text-red-500'
-                    }`}>
+                            'text-red-500'
+                        }`}>
                         {(data.final_score || 0).toFixed(1)}
                     </p>
 
@@ -173,6 +172,7 @@ export default function ResultPage() {
                     />
 
                 </div>
+
 
                 {/* DETAILED FEEDBACK */}
                 <div className="bg-[#16161B] border border-[#1f2937] p-6 rounded-xl">
@@ -255,6 +255,17 @@ export default function ResultPage() {
                                         </p>
                                     </div>
 
+                                    {/* {q.video_url && (
+                                        <div>
+                                            <p className="text-gray-400 text-sm mt-4">Recorded Answer</p>
+                                            <video
+                                                controls
+                                                src={q.video_url}
+                                                className="w-full rounded-xl bg-black mt-2"
+                                            />
+                                        </div>
+                                    )} */}
+
                                     {/* ❌ ISSUES */}
                                     <div className="bg-[#1a0f0f] border border-red-900 p-4 rounded-lg">
                                         <p className="text-red-400 text-sm font-medium mb-2">
@@ -309,6 +320,20 @@ export default function ResultPage() {
                         View All Interviews
                     </button>
 
+                    {data.recording_url && (
+        <button
+            onClick={() => window.open(data.recording_url, "_blank")}
+            className="cursor-pointer flex items-center gap-2 px-6 py-2 rounded-lg border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 hover:border-blue-500/70 text-blue-400 transition-all duration-200 group"
+        >
+            <div className="w-5 h-5 rounded-full bg-blue-500 flex items-center justify-center group-hover:bg-blue-400 transition-colors">
+                <svg className="w-2.5 h-2.5 text-white translate-x-px" fill="currentColor" viewBox="0 0 20 20">
+                    <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" />
+                </svg>
+            </div>
+            Watch Recording
+        </button>
+    )}
+
                 </div>
 
             </div>
@@ -322,11 +347,11 @@ export default function ResultPage() {
 function ScoreCard({ title, value, subtitle }: any) {
     const numValue = value || 0
     const percentage = Math.min((numValue / 10) * 100, 100)
-    
+
     let scoreColor = "text-red-500"
     if (numValue >= 7) scoreColor = "text-green-500"
     else if (numValue >= 5) scoreColor = "text-yellow-500"
-    
+
     return (
         <div className="bg-[#16161B] border border-[#1f2937] p-6 rounded-xl">
 
@@ -339,11 +364,10 @@ function ScoreCard({ title, value, subtitle }: any) {
             <div className="h-2 bg-gray-700 mt-4 rounded-full overflow-hidden">
 
                 <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                        numValue >= 7 ? 'bg-green-500' : 
-                        numValue >= 5 ? 'bg-yellow-500' : 
-                        'bg-red-500'
-                    }`}
+                    className={`h-full rounded-full transition-all duration-500 ${numValue >= 7 ? 'bg-green-500' :
+                        numValue >= 5 ? 'bg-yellow-500' :
+                            'bg-red-500'
+                        }`}
                     style={{ width: `${percentage}%` }}
                 />
 

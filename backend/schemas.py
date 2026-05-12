@@ -48,6 +48,7 @@ class StartInterviewRequest(BaseModel):
     role: str
     difficulty: str
     question_count: int
+    difficulty_score: Optional[int] = None
     mode: str = "standard"
 
 

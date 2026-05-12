@@ -71,6 +71,8 @@ backend/.installed.cfg
 backend/*.egg
 backend/MANIFEST
 
+backend/reports/
+
 # pytest
 backend/.pytest_cache/
 backend/.tox/

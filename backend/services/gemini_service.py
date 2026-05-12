@@ -19,9 +19,9 @@ async def call_gemini(prompt: str, retries=3):
             print(f"🔗 Calling Gemini API (attempt {attempt + 1}/{retries})...")
             response = await asyncio.to_thread(
                 client.models.generate_content,
-                # model="gemini-3-flash-preview",
+                model="gemini-3-flash-preview",
                 # model="gemini-1.5-flash",
-                model="gemini-2.5-flash",
+                # model="gemini-2.5-flash",
                 contents=prompt
             )
 
@@ -46,17 +46,26 @@ async def call_gemini(prompt: str, retries=3):
 async def generate_questions(role: str, difficulty: str, count: int, resume_context=None):
     try:
         prompt = f"""
-You are a professional technical interviewer.
-Generate {count} interview questions for the role: {role}.
-Difficulty: {difficulty}
-Rules:
-- Questions must test real practical understanding
-- Do not include explanations
-- Return ONLY the questions
-- One question per line
-- It is an oral interview so don't ask question like write a function or anything which requires coding, just ask open ended questions which can be answered in 2-3 sentences at most.
-- If resume context is provided, tailor questions to that context
-"""
+        You are a professional technical interviewer.
+
+        Generate {count} interview questions for the role: {role}.
+
+        Difficulty Level: {difficulty}
+
+        Difficulty Mapping:
+        - Easy (Score ~30/100): Basic concepts, definitions, direct understanding
+        - Medium (Score ~60/100): Concept explanation, practical understanding, comparisons
+        - Hard (Score ~90/100): Scenario-based, system thinking, deeper reasoning
+
+        Rules:
+        - Questions must test real practical understanding
+        - Do not include explanations
+        - Return ONLY the questions
+        - One question per line
+        - It is an oral interview, so avoid coding or writing tasks
+        - Questions should be answerable in 2-3 sentences
+        - If resume context is provided, tailor questions accordingly
+        """
 
         text = await call_gemini(prompt)
 

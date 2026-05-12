@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { ChevronRight, CheckCircle, SkipForward } from "lucide-react"
+import InterviewRecorder, { RecorderHandle } from "@/components/InterviewRecorder"
+import { interviewService } from "@/services/interviewService"
 
 
 type Question = {
   question_number: number
   question_text: string
   transcript?: string
+  video_url?: string
 }
 
 type SavedAnswer = {
@@ -23,15 +26,13 @@ export default function InterviewPage() {
   const router = useRouter()
   const sessionId = params.sessionId as string
 
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
-  const recordingChunksRef = useRef<Blob[]>([])
+  const recorderRef = useRef<RecorderHandle | null>(null)
   const recognitionRef = useRef<any>(null)
   const timerRef = useRef<NodeJS.Timeout | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
   const typewriterRef = useRef<NodeJS.Timeout | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
   const audioLevelRef = useRef<NodeJS.Timeout | null>(null)
+  const recordingStartedRef = useRef(false) // ← one recording per interview
 
   const [questions, setQuestions] = useState<Question[]>([])
   const [current, setCurrent] = useState(0)
@@ -41,6 +42,7 @@ export default function InterviewPage() {
   const [interimTranscript, setInterimTranscript] = useState("")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+  const [recordingError, setRecordingError] = useState("")
   const [isListening, setIsListening] = useState(false)
   const [timer, setTimer] = useState(0)
   const [timerRunning, setTimerRunning] = useState(false)
@@ -99,47 +101,6 @@ export default function InterviewPage() {
     loadSession()
   }, [sessionId])
 
-  // ── Camera + recorder + analyser setup ───────────────────
-  useEffect(() => {
-    async function setupMedia() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: true, audio: true
-        })
-        streamRef.current = stream
-
-        if (videoRef.current) videoRef.current.srcObject = stream
-
-        const recorder = new MediaRecorder(stream, {
-          mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-            ? "video/webm;codecs=vp9" : "video/webm"
-        })
-        recorder.ondataavailable = (e) => {
-          if (e.data.size > 0) recordingChunksRef.current.push(e.data)
-        }
-        recorder.start(1000)
-        mediaRecorderRef.current = recorder
-
-        const audioCtx = new AudioContext()
-        const source = audioCtx.createMediaStreamSource(stream)
-        const analyser = audioCtx.createAnalyser()
-        analyser.fftSize = 64
-        source.connect(analyser)
-        analyserRef.current = analyser
-
-      } catch (err) {
-        console.error("Media setup error:", err)
-      }
-    }
-
-    setupMedia()
-
-    return () => {
-      streamRef.current?.getTracks().forEach(t => t.stop())
-      mediaRecorderRef.current?.stop()
-    }
-  }, [])
-
   // ── Audio waveform bars ───────────────────────────────────
   useEffect(() => {
     function update() {
@@ -171,16 +132,30 @@ export default function InterviewPage() {
     rec.continuous = true
     rec.interimResults = true
     rec.lang = "en-US"
+    rec.maxAlternatives = 3
 
-    rec.onresult = (e: any) => {
-      let final = ""
-      let interim = ""
-      for (let i = 0; i < e.results.length; i++) {
-        if (e.results[i].isFinal) final += e.results[i][0].transcript + " "
-        else interim += e.results[i][0].transcript
+    rec.onresult = (event: any) => {
+      let finalChunk = ""
+      let interimChunk = ""
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i]
+        const text = result[0].transcript
+
+        if (result.isFinal) {
+          finalChunk += text + " "
+        } else {
+          interimChunk += text
+        }
       }
-      setTranscript(final.trim())
-      setInterimTranscript(interim)
+
+      // ✅ STORE ONLY FINAL (permanent)
+      if (finalChunk) {
+        setTranscript(prev => (prev + " " + finalChunk).trim())
+      }
+
+      // ✅ SHOW INTERIM (temporary UI)
+      setInterimTranscript(interimChunk)
     }
 
     rec.onerror = (e: any) => {
@@ -214,6 +189,7 @@ export default function InterviewPage() {
   }, [])
 
   // ── Typewriter + speech + auto-listen ────────────────────
+// ── Typewriter + speech + auto-listen ────────────────────
   useEffect(() => {
     if (!questions[current]) return
 
@@ -244,11 +220,37 @@ export default function InterviewPage() {
     // speak
     const utterance = new SpeechSynthesisUtterance(fullText)
     utterance.rate = 0.92
-    utterance.onend = () => {
-      setIsSpeaking(false)
-      setTimerRunning(true)
-      startAutoListening() // ← auto start after question is spoken
+
+    // 🔥 START RECORDING the moment AI starts speaking Q1
+    utterance.onstart = async () => {
+      if (!recordingStartedRef.current && recorderRef.current) {
+        const started = await recorderRef.current.startRecording()
+        if (started) {
+          recordingStartedRef.current = true
+
+          // ── Hook up audio analyser for waveform visualization ──
+          const stream = recorderRef.current.getStream()
+          if (stream) {
+            const audioCtx = new AudioContext()
+            const source = audioCtx.createMediaStreamSource(stream)
+            const analyser = audioCtx.createAnalyser()
+            analyser.fftSize = 256
+            source.connect(analyser)
+            analyserRef.current = analyser
+          }
+        } else {
+          setRecordingError("Camera/mic access failed.")
+        }
+      }
     }
+
+    utterance.onend = async () => {
+      setIsSpeaking(false)
+      await new Promise(res => setTimeout(res, 500))
+      setTimerRunning(true)
+      startAutoListening()
+    }
+
     speechSynthesis.speak(utterance)
 
     return () => {
@@ -258,6 +260,8 @@ export default function InterviewPage() {
       setTimerRunning(false)
     }
   }, [current, questions])
+
+
 
   // ── Timer ─────────────────────────────────────────────────
   useEffect(() => {
@@ -318,12 +322,15 @@ export default function InterviewPage() {
     speechSynthesis.cancel()
     if (typewriterRef.current) clearInterval(typewriterRef.current)
 
-
     const currentIndex = current
 
     const fullTranscript = (transcript + " " + interimTranscript).trim()
 
     console.log("Saving Q:", currentIndex, fullTranscript)
+
+    // recording continues — no stop per question
+    // const blob = recorderRef.current ? await recorderRef.current.stopRecording() : null
+    // const uploadPromise = uploadQuestionRecording(questions[currentIndex].question_number, blob)
 
     await saveAnswer(
       questions[currentIndex].question_number,
@@ -331,6 +338,10 @@ export default function InterviewPage() {
       timer,
       skipped
     )
+
+    // uploadPromise.catch(() => {
+    //   // already handled in uploadQuestionRecording
+    // })
 
     if (current < questions.length - 1) {
       setCurrent(c => c + 1)
@@ -344,7 +355,6 @@ export default function InterviewPage() {
     speechSynthesis.cancel()
     setSaving(true)
 
-
     // save last answer
     const currentIndex = current
 
@@ -352,28 +362,18 @@ export default function InterviewPage() {
 
     console.log("Final Saving:", currentIndex, fullTranscript)
 
+    // Stop the one recording and upload at session level
+    const blob = recorderRef.current ? await recorderRef.current.stopRecording() : null
+    if (blob && blob.size > 0) {
+      const file = new File([blob], `session-${sessionId}.webm`, { type: "video/webm" })
+      interviewService.uploadSessionRecording(sessionId, file).catch(console.error)
+    }
+
     await saveAnswer(
       questions[currentIndex].question_number,
       fullTranscript,
       timer
     )
-
-    // stop recording
-    if (mediaRecorderRef.current?.state !== "inactive") {
-      mediaRecorderRef.current?.stop()
-      await new Promise(res => setTimeout(res, 500))
-    }
-
-    // download video
-    if (recordingChunksRef.current.length > 0) {
-      const blob = new Blob(recordingChunksRef.current, { type: "video/webm" })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement("a")
-      a.href = url
-      a.download = `interview-${sessionId}.webm`
-      a.click()
-      URL.revokeObjectURL(url)
-    }
 
     // use saved answers state instead
     const answersArray = answers
@@ -393,7 +393,7 @@ export default function InterviewPage() {
       }
     )
 
-    await res.json() // we don't need response data anymore
+    await res.json()
 
     setSaving(false)
 
@@ -408,9 +408,11 @@ export default function InterviewPage() {
     current,
     questions,
     saveAnswer,
+    answers,
     sessionId,
     token
   ])
+
   // ── Screens ───────────────────────────────────────────────
   //   if (loading) return (
   //     <div className="h-screen flex items-center justify-center bg-black text-white">
@@ -490,7 +492,7 @@ export default function InterviewPage() {
       <div className="fixed inset-0 flex items-center justify-center bg-[#0C0C0D] text-white z-[9999]">
         <div className="flex flex-col items-center gap-6 max-w-md">
           <div className="relative w-20 h-20">
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full animate-spin" style={{backgroundClip: 'padding-box', padding: '2px'}}></div>
+            <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full animate-spin" style={{ backgroundClip: 'padding-box', padding: '2px' }}></div>
             <div className="absolute inset-2 bg-[#0C0C0D] rounded-full"></div>
             <div className="absolute inset-0 flex items-center justify-center">
               <svg className="w-10 h-10 text-blue-400 animate-pulse" fill="currentColor" viewBox="0 0 20 20">
@@ -511,7 +513,7 @@ export default function InterviewPage() {
             </div>
           </div>
           <div className="w-full bg-[#1a1a1f] rounded-full h-2 overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-blue-500 to-purple-500 animate-pulse" style={{width: '70%'}}></div>
+            <div className="h-full bg-gradient-to-r from-blue-500 to-purple-500 animate-pulse" style={{ width: '70%' }}></div>
           </div>
           <p className="text-xs text-gray-500">Redirecting to results...</p>
         </div>
@@ -522,14 +524,9 @@ export default function InterviewPage() {
   return (
     <div className="h-screen flex bg-[#0C0C0D] text-white overflow-hidden">
 
-      {/* ── Camera ── */}
+      {/* ── Camera + recorder ── */}
       <div className="relative w-[75%] bg-black">
-        <video
-          ref={videoRef}
-          autoPlay
-          muted
-          className="w-full h-full object-cover"
-        />
+        <InterviewRecorder ref={recorderRef} />
 
         {/* REC badge */}
         <div className="absolute top-4 left-4 flex items-center gap-2 bg-black/60 px-3 py-1.5 rounded-full text-sm">
@@ -577,6 +574,11 @@ export default function InterviewPage() {
               {answeredCount} ans · {skippedCount} skip
             </span>
           </div>
+          {recordingError && (
+            <div className="mt-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {recordingError}
+            </div>
+          )}
           {/* Progress bar */}
           <div className="w-full h-1 bg-[#2a2a35] rounded-full mt-2">
             <div

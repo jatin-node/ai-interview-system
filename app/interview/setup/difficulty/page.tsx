@@ -19,17 +19,22 @@ export default function DifficultyPage() {
     const difficulties = [
         {
             name: "Easy",
-            desc: "Basic questions, good for beginners"
+            desc: "Basic questions, good for beginners",
+            score: 30,
         },
         {
             name: "Medium",
-            desc: "Moderate complexity, standard interview"
+            desc: "Moderate complexity, standard interview",
+            score: 60,
         },
         {
             name: "Hard",
-            desc: "Advanced topics, challenging questions"
+            desc: "Advanced topics, challenging questions",
+            score: 90,
         }
     ]
+
+    const selectedDifficulty = difficulties.find(d => d.name === difficulty) || difficulties[1]
 
     // Adjust question count automatically when difficulty changes
     useEffect(() => {
@@ -43,7 +48,7 @@ export default function DifficultyPage() {
     const handleNext = () => {
 
         router.push(
-            `/interview/setup/device?role=${encodeURIComponent(role)}&difficulty=${difficulty}&questions=${questions}`
+            `/interview/setup/device?role=${encodeURIComponent(role)}&difficulty=${difficulty}&difficulty_score=${selectedDifficulty.score}&questions=${questions}`
         )
 
     }
@@ -107,9 +112,14 @@ export default function DifficultyPage() {
                                     }`}
                             >
 
-                                <h3 className="font-semibold text-lg">
-                                    {d.name}
-                                </h3>
+                                <div className="flex items-center justify-between gap-4">
+                                    <h3 className="font-semibold text-lg">
+                                        {d.name}
+                                    </h3>
+                                    <span className="text-xs font-medium text-blue-300">
+                                        {d.score}/100
+                                    </span>
+                                </div>
 
                                 <p className="text-gray-400 text-sm mt-2">
                                     {d.desc}
@@ -191,7 +201,7 @@ export default function DifficultyPage() {
                             </p>
 
                             <p>
-                                Difficulty: <span className="font-medium">{difficulty}</span>
+                                Difficulty: <span className="font-medium">{difficulty} ({selectedDifficulty.score}/100)</span>
                             </p>
 
                             <p>

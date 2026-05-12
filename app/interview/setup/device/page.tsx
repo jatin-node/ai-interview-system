@@ -13,6 +13,7 @@ export default function DeviceCheckPage() {
 
   const role = params.get("role") || "Software Engineer"
   const difficulty = params.get("difficulty") || "Medium"
+  const difficultyScore = Number(params.get("difficulty_score") || 60)
   const questions = params.get("questions") || 5
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -117,6 +118,7 @@ export default function DeviceCheckPage() {
         body: JSON.stringify({
           role,
           difficulty,
+          difficulty_score: difficultyScore,
           question_count: Number(questions)
         })
       })
@@ -186,7 +188,7 @@ export default function DeviceCheckPage() {
           <Sparkles size={14} className="text-blue-400" />
           <span>{role}</span>
           <span className="text-[#2a2a35]">·</span>
-          <span>{difficulty}</span>
+          <span>{difficulty} ({difficultyScore}/100)</span>
           <span className="text-[#2a2a35]">·</span>
           <span>{questions} questions</span>
         </div>
