@@ -1,12 +1,12 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { Suspense, useState, useEffect } from "react"
 import Sidebar from "@/components/dashboard/Sidebar"
 import StepIndicator from "@/components/interview/StepIndicator"
 import { Target, Sparkles } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 
-export default function DifficultyPage() {
+function DifficultyContent() {
 
     const router = useRouter()
     const searchParams = useSearchParams()
@@ -241,4 +241,16 @@ export default function DifficultyPage() {
 
     )
 
+}
+
+export default function DifficultyPage() {
+    return (
+        <Suspense fallback={
+            <div className="min-h-screen bg-[#0C0C0D] flex items-center justify-center text-white">
+                Loading interview setup...
+            </div>
+        }>
+            <DifficultyContent />
+        </Suspense>
+    )
 }

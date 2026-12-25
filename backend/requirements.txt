@@ -1,42 +1,51 @@
-# --- Core API ---
+
+# Core API
 fastapi>=0.110
 uvicorn[standard]>=0.29
 starlette>=0.37
 
-# --- Async / HTTP ---
+# Async / HTTP
 anyio>=4.8.0
 httpx>=0.28
-httptools>=0.7
 websockets>=12
 
-# --- Validation ---
+# Validation / File Uploads
 pydantic>=2.7
 email-validator>=2.0
+python-multipart>=0.0.9
 
-# --- Auth / Security ---
+# Authentication / Security
 python-jose>=3.3
-passlib[bcrypt]>=1.7
-bcrypt>=4.0
+passlib[argon2]>=1.7
+argon2-cffi>=23.1
 cryptography>=42
 
-# --- Database ---
+# Database
 pymongo>=4.6
 dnspython>=2.6
 
-# --- Environment ---
+# Environment
 python-dotenv>=1.0
 
-# --- Google GenAI ---
+# Google Gemini / Cloudinary
 google-genai==1.67.0
 cloudinary>=1.32
 
-# --- ML / Data ---
+# Resume Processing
+pdfplumber>=0.11
+spacy>=3.8
+
+# Machine Learning / Semantic Evaluation
 numpy>=1.26
 scikit-learn>=1.5
 scipy>=1.11
 joblib>=1.3
+sentence-transformers>=3.0
 
-# --- Utilities ---
+# Utilities
 tqdm>=4.66
 PyYAML>=6.0
 requests>=2.31
+
+# Error Analysis
+matplotlib>=3.8

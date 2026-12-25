@@ -1,12 +1,12 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import Sidebar from "@/components/dashboard/Sidebar"
 import StepIndicator from "@/components/interview/StepIndicator"
 import { Mic, MicOff, Video, VideoOff, Sparkles, Brain } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 
-export default function DeviceCheckPage() {
+function DeviceCheckContent() {
 
   const router = useRouter()
   const params = useSearchParams()
@@ -271,5 +271,17 @@ export default function DeviceCheckPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function DeviceCheckPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-[#0C0C0D] flex items-center justify-center text-white">
+        Loading device setup...
+      </div>
+    }>
+      <DeviceCheckContent />
+    </Suspense>
   )
 }
